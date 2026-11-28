@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>codex007</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" media="print" onload="this.media='all'">
+</head>
+<body>
+    <!-- 应用顶栏 -->
+    <header class="topbar">
+        <!-- 应用图标点击跳转 GitHub 主页；target=_blank 在桌面版（WebView2）
+             落到系统默认浏览器打开，不劫持应用窗口 -->
+        <a class="app-icon-link" href="https://github.com/EmberCollective/CampusRunning" target="_blank" rel="noopener" title="上游项目主页">
+            <img class="app-icon" src="/static/img/app-icon.png" alt="codex007图标">
+        </a>
+        <h1>codex007</h1>
+        <!-- 版本号由前端经 /api/version 异步填充，加载失败时保持留空 -->
+        <span class="mono-tag app-version" id="app-version"></span>
+        <span class="mono-tag">FIT / TCX · GCJ-02</span>
+        <div class="topbar-side">
+            <a href="/track-editor" class="link-btn">轨迹编辑器 &rarr;</a>
+        </div>
+    </header>
+    <!-- 观察层（只读）：账号登录 + 记录 / 学期 / 排行 / 违规 / 日志 -->
+    <div class="gen-frame">
+        <section id="observe-panel" class="panel observe-panel">
+            <div class="section-head">
+                <h2>观察层 OBSERVE</h2>
+                <span class="mono-tag">只读 &middot; 脱敏</span>
+                <span class="obs-login-slot" id="obs-login-slot">
+                    <input type="text" id="obs-phone" class="obs-field" placeholder="手机号" autocomplete="off">
+                    <input type="password" id="obs-password" class="obs-field" placeholder="密码" autocomplete="off">
+                    <button type="button" id="obs-login-btn" class="btn btn-primary btn-sm">登录</button>
+                    <button type="button" id="obs-logout-btn" class="btn btn-secondary btn-sm" disabled>退出</button>
+                    <span id="obs-state" class="obs-state">未登录</span>
+                </span>
+            </div>
+            <div class="section-body observe-body">
+                <div class="obs-tabs" role="tablist">
+                    <button type="button" class="obs-tab active" data-obs="records">记录</button>
+                    <button type="button" class="obs-tab" data-obs="semester">学期</button>
+                    <button type="button" class="obs-tab" data-obs="rank">排行</button>
+                    <button type="button" class="obs-tab" data-obs="cheat">违规</button>
+                    <button type="button" class="obs-tab" data-obs="log">日志</button>
+                </div>
+
+                <div id="obs-records" class="obs-view">
+                    <div class="obs-toolbar">
+                        <button type="button" id="obs-records-refresh" class="btn btn-secondary btn-sm">刷新记录</button>
+                        <span class="obs-hint">点 rrid 查详情 &middot; 供 brush --ref 挑选</span>
+                    </div>
+                    <div class="obs-scroll">
+                        <table class="results-table obs-table">
+                            <thead><tr><th>时间</th><th>距离m</th><th>时长</th><th>配速</th><th>步频</th><th>达标</th><th>rrid</th></tr></thead>
+                            <tbody id="obs-records-body"><tr><td colspan="7" class="obs-empty">登录后可刷新</td></tr></tbody>
+                        </table>
+                    </div>
+                    <div id="obs-record-detail" class="obs-detail" hidden></div>
+                </div>
+
+                <div id="obs-semester" class="obs-view" hidden>
+                    <div class="obs-toolbar"><button type="button" id="obs-semester-refresh" class="btn btn-secondary btn-sm">刷新学期</button></div>
+                    <div id="obs-semester-body" class="obs-kv"><div class="obs-empty">登录后可刷新</div></div>
+                </div>
+
+                <div id="obs-rank" class="obs-view" hidden>
+                    <div class="obs-toolbar">
+                        <select id="obs-rank-kind" class="obs-field"><option value="main">main 主榜</option><option value="history">history 历史</option><option value="indoor">indoor 室内</option></select>
+                        <select id="obs-rank-type" class="obs-field"><option value="1">个人</option><option value="2">班级</option><option value="3">院系</option></select>
+                        <select id="obs-rank-sort" class="obs-field"><option value="1">日榜</option><option value="2">月榜</option></select>
+                        <select id="obs-rank-gender" class="obs-field"><option value="1">男</option><option value="2">女</option></select>
+                        <input type="text" id="obs-rank-date" class="obs-field" placeholder="YYYY-MM-DD（可选）" autocomplete="off">
+                        <button type="button" id="obs-rank-refresh" class="btn btn-secondary btn-sm">查排行</button>
+                    </div>
+                    <div class="obs-scroll">
+                        <table class="results-table obs-table">
+                            <thead><tr><th>名次</th><th>姓名</th><th>里程km</th></tr></thead>
+                            <tbody id="obs-rank-body"><tr><td colspan="3" class="obs-empty">查询后显示</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="obs-cheat" class="obs-view" hidden>
+                    <div class="obs-toolbar"><button type="button" id="obs-cheat-refresh" class="btn btn-secondary btn-sm">违规自查</button></div>
+                    <div id="obs-cheat-body" class="obs-cheat"><div class="obs-empty">登录后可自查</div></div>
+                </div>
+
+                <div id="obs-log" class="obs-view" hidden>
+                    <div class="obs-toolbar">
+                        <button type="button" id="obs-log-refresh" class="btn btn-secondary btn-sm">刷新日志</button>
+                        <span class="obs-hint">desktop.log 尾部 &middot; √/×/⚠ 着色 &middot; 上限 2000 行</span>
+                    </div>
+                    <div class="obs-logview" id="obs-log-body"></div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div class="gen-frame">
+        <!-- 工作台：左配置栏 + 主参数区 -->
+        <div class="workbench">
+
+            <!-- 左栏：数据源 + 生成模式 -->
+            <aside class="cfg-side">
+                <div class="panel">
+                    <div class="panel-sec">
+                        <div class="group-label"><span class="step-no">01</span>数据源 SOURCE</div>
+                        <div class="setting-item">
+                            <label for="track-select">选择轨迹</label>
+                            <select id="track-select">
+                                <option value="campus_default">加载中...</option>
+                            </select>
+                        </div>
+                        <div class="setting-item">
+                            <label>轨迹预览 PREVIEW</label>
+                            <!-- 整卡为链接：点击进入轨迹编辑器并自动加载该轨迹（?track=）；
+                                 真实 <a> 保证中键/Cmd+点击可新标签打开 -->
+                            <a id="track-preview-card" class="track-preview-card" href="/track-editor" title="在轨迹编辑器中查看 / 编辑">
+                                <div class="preview-head">
+                                    <span class="preview-name" id="preview-name">&mdash;</span>
+                                    <span class="preview-lap" id="preview-lap"></span>
+                                    <span class="preview-edit" id="preview-edit">编辑 &nearr;</span>
+                                </div>
+                                <div class="preview-map-wrap">
+                                    <div id="preview-map"></div>
+                                    <div class="preview-overlay" id="preview-overlay" hidden><span id="preview-overlay-text"></span></div>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="setting-item">
+                            <label for="template-select">预设模板</label>
+                            <select id="template-select">
+                                <option value="">不使用模板</option>
+                                <option value="__upload__">上传模板...</option>
+                            </select>
+                            <input type="file" id="template-upload" accept=".json" style="display:none">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-sec">
+                        <div class="group-label"><span class="step-no">02</span>生成模式 MODE</div>
+                        <div class="mode-list">
+                            <button type="button" class="tab-button active" data-mode="daily">
+                                <span class="mode-name"><span class="idx">A</span>每日公里数范围</span>
+                                <span class="mode-desc">每天在设定公里数区间内随机生成</span>
+                            </button>
+                            <button type="button" class="tab-button" data-mode="total">
+                                <span class="mode-name"><span class="idx">B</span>总公里数生成</span>
+                                <span class="mode-desc">按目标总量与周末系数分配到每天</span>
+                            </button>
+                            <button type="button" class="tab-button" data-mode="single">
+                                <span class="mode-name"><span class="idx">C</span>单个文件</span>
+                                <span class="mode-desc">生成一天的单个运动数据文件</span>
+                            </button>
+                            <button type="button" class="tab-button" data-mode="dates">
+                                <span class="mode-name"><span class="idx">D</span>指定日期批量</span>
+                                <span class="mode-desc">在日历中选择多个日期批量生成</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- 主区：参数（随模式切换）+ 执行 -->
+            <main class="panel param-main">
+                <div class="section-head">
+                    <h2>参数</h2>
+                    <span class="mono-tag">OUTPUT &rarr; ./OUTPUT</span>
+                </div>
+
+                <!-- 每日模式 -->
+                <div id="daily-mode" class="mode-content active">
+                    <div class="section-body">
+                        <form id="daily-form">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label for="daily-start-date">开始日期</label>
+                                    <input type="date" id="daily-start-date" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-end-date">结束日期</label>
+                                    <input type="date" id="daily-end-date" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-min-km">最低公里数</label>
+                                    <input type="number" id="daily-min-km" step="0.1" min="0.1" value="2.0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-max-km">最高公里数</label>
+                                    <input type="number" id="daily-max-km" step="0.1" min="0.1" value="5.0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-min-pace">最快配速 (min/km)</label>
+                                    <input type="number" id="daily-min-pace" step="0.1" min="1" value="7.0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-max-pace">最慢配速 (min/km)</label>
+                                    <input type="number" id="daily-max-pace" step="0.1" min="1" value="8.0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-start-time-min">最早开始时间</label>
+                                    <input type="time" id="daily-start-time-min" value="06:00">
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-start-time-max">最晚开始时间</label>
+                                    <input type="time" id="daily-start-time-max" value="08:00">
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-output-format">输出格式</label>
+                                    <select id="daily-output-format" class="output-format">
+                                        <option value="fit" selected>FIT</option>
+                                        <option value="tcx">TCX (Keep 无步幅)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group full-width">
+                                    <label for="daily-output-dir">输出目录</label>
+                                    <input type="text" id="daily-output-dir" value="output">
+                                </div>
+                            </div>
+                            <div class="run-bar">
+                                <button type="submit" class="btn btn-primary">开始生成</button>
+                                <button type="button" id="daily-export-btn" class="btn btn-secondary">导出模板</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 总公里数模式 -->
+                <div id="total-mode" class="mode-content">
+                    <div class="section-body">
+                        <form id="total-form">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label for="total-start-date">开始日期</label>
+                                    <input type="date" id="total-start-date" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-end-date">结束日期</label>
+                                    <input type="date" id="total-end-date" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-km">目标总公里数</label>
+                                    <input type="number" id="total-km" step="0.1" min="0.1" value="50" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-weekend-factor">周末系数</label>
+                                    <input type="number" id="total-weekend-factor" step="0.1" min="0.1" value="1.5">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-min-daily">每日最低 (km)</label>
+                                    <input type="number" id="total-min-daily" step="0.1" min="0.1" value="2.0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-max-daily">每日最高 (km)</label>
+                                    <input type="number" id="total-max-daily" step="0.1" min="0.1" value="8.0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-rest-days">每周休息天数</label>
+                                    <input type="number" id="total-rest-days" min="0" max="7" value="1">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-min-pace">最快配速 (min/km)</label>
+                                    <input type="number" id="total-min-pace" step="0.1" min="1" value="7.0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-max-pace">最慢配速 (min/km)</label>
+                                    <input type="number" id="total-max-pace" step="0.1" min="1" value="8.0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-start-time-min">最早开始时间</label>
+                                    <input type="time" id="total-start-time-min" value="06:00">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-start-time-max">最晚开始时间</label>
+                                    <input type="time" id="total-start-time-max" value="08:00">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-output-format">输出格式</label>
+                                    <select id="total-output-format" class="output-format">
+                                        <option value="fit" selected>FIT</option>
+                                        <option value="tcx">TCX (Keep 无步幅)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-output-dir">输出目录</label>
+                                    <input type="text" id="total-output-dir" value="output">
+                                </div>
+                            </div>
+                            <div class="run-bar">
+                                <button type="submit" class="btn btn-primary">开始生成</button>
+                                <button type="button" id="total-export-btn" class="btn btn-secondary">导出模板</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 单文件模式 -->
+                <div id="single-mode" class="mode-content">
+                    <div class="section-body">
+                        <form id="single-form">
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label for="single-date">日期</label>
+                                    <input type="date" id="single-date" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-distance">距离 (km)</label>
+                                    <input type="number" id="single-distance" step="0.1" min="0.1" value="3.0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-pace">配速 (min/km，留空随机)</label>
+                                    <input type="number" id="single-pace" step="0.1" min="1" placeholder="留空随机">
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-start-time">开始时间</label>
+                                    <input type="time" id="single-start-time" value="07:00">
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-output-format">输出格式</label>
+                                    <select id="single-output-format" class="output-format">
+                                        <option value="fit" selected>FIT</option>
+                                        <option value="tcx">TCX (Keep 无步幅)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group full-width">
+                                    <label for="single-output-dir">输出目录</label>
+                                    <input type="text" id="single-output-dir" value="output">
+                                </div>
+                            </div>
+                            <div class="run-bar">
+                                <button type="submit" class="btn btn-primary">开始生成</button>
+                                <button type="button" id="single-export-btn" class="btn btn-secondary">导出模板</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 指定日期批量模式 -->
+                <div id="dates-mode" class="mode-content">
+                    <div class="section-body">
+                        <form id="dates-form">
+                            <!-- 日历 + 已选日期 横向铺满 -->
+                            <div class="dates-cal-row">
+                                <div class="calendar-container" id="calendar-container">
+                                    <div class="calendar-header">
+                                        <button type="button" class="cal-nav-btn" id="cal-prev">&lsaquo;</button>
+                                        <span class="cal-title" id="cal-title"></span>
+                                        <button type="button" class="cal-nav-btn" id="cal-next">&rsaquo;</button>
+                                    </div>
+                                    <div class="calendar-weekdays">
+                                        <span>一</span><span>二</span><span>三</span>
+                                        <span>四</span><span>五</span><span>六</span><span>日</span>
+                                    </div>
+                                    <div class="calendar-grid" id="cal-grid"></div>
+                                    <div class="calendar-actions">
+                                        <button type="button" class="cal-action-btn" id="cal-clear">清空</button>
+                                        <button type="button" class="cal-action-btn" id="cal-select-weekdays">工作日</button>
+                                        <button type="button" class="cal-action-btn" id="cal-select-weekends">周末</button>
+                                    </div>
+                                </div>
+                                <div class="dates-side">
+                                    <label>已选日期 <span id="dates-count" class="dates-count">(0 天)</span></label>
+                                    <div class="selected-dates-tags" id="selected-dates-tags">
+                                        <span class="dates-placeholder">点击日历选择日期</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- 参数行 -->
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label for="dates-min-km">最低公里数</label>
+                                    <input type="number" id="dates-min-km" step="0.1" min="0.1" value="2.0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-max-km">最高公里数</label>
+                                    <input type="number" id="dates-max-km" step="0.1" min="0.1" value="5.0" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-min-pace">最快配速 (min/km)</label>
+                                    <input type="number" id="dates-min-pace" step="0.1" min="1" value="7.0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-max-pace">最慢配速 (min/km)</label>
+                                    <input type="number" id="dates-max-pace" step="0.1" min="1" value="8.0">
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-start-time-min">最早开始时间</label>
+                                    <input type="time" id="dates-start-time-min" value="06:00">
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-start-time-max">最晚开始时间</label>
+                                    <input type="time" id="dates-start-time-max" value="08:00">
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-output-format">输出格式</label>
+                                    <select id="dates-output-format" class="output-format">
+                                        <option value="fit" selected>FIT</option>
+                                        <option value="tcx">TCX (Keep 无步幅)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-output-dir">输出目录</label>
+                                    <input type="text" id="dates-output-dir" value="output">
+                                </div>
+                            </div>
+                            <div class="run-bar">
+                                <button type="submit" class="btn btn-primary">批量生成</button>
+                                <button type="button" id="dates-export-btn" class="btn btn-secondary">导出模板</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 消息提示：紧跟执行区，生成中/结果反馈显示于此 -->
+                <div class="section-body message-slot" style="padding-top:0;">
+                    <div id="message" class="message"></div>
+                </div>
+
+                <!-- 生成结果：按钮正下方，超限内部滚动 (#49) -->
+                <div class="section-body results-area" style="padding-top:0;">
+                    <section id="results-section" class="results-section">
+                        <div class="results-head">
+                            <span class="group-label" style="margin:0;"><span class="step-no">03</span>生成结果 OUTPUT</span>
+                            <span class="mono-tag">FIT / TCX EXPORT</span>
+                            <button id="download-btn" class="btn btn-primary btn-sm" disabled>下载文件</button>
+                        </div>
+                        <div class="results-scroll" tabindex="0" role="region" aria-label="生成结果表格">
+                            <table class="results-table">
+                                <thead>
+                                    <tr>
+                                        <th>日期</th>
+                                        <th>距离</th>
+                                        <th>配速</th>
+                                        <th>时长</th>
+                                        <th>卡路里</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="results-body">
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+            </main>
+        </div>
+
+        <!-- 状态条 -->
+        <div class="statusbar">
+            <span class="st-item"><span class="st-dot"></span>READY</span>
+            <span class="st-item">GCJ-02</span>
+            <span class="st-item">FIT / TCX</span>
+            <span class="st-item" style="margin-left:auto;">CAMPUS RUNNING DATA GENERATOR</span>
+        </div>
+    </div>
+
+    <!-- 导出模板模态框 -->
+    <div id="export-modal" class="modal">
+        <div class="modal-content">
+            <button type="button" class="modal-close">&times;</button>
+            <h3>导出模板</h3>
+            <form id="export-form">
+                <div class="form-group">
+                    <label for="export-template-name">模板名称</label>
+                    <input type="text" id="export-template-name" required>
+                </div>
+                <div class="btn-group">
+                    <button type="submit" class="btn btn-primary">导出</button>
+                    <button type="button" class="btn btn-secondary modal-cancel">取消</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 顺序：Leaflet（本地 vendored）→ 适配器 → 预览模块 → 页面逻辑；
+         不加载 map_engine/amap 适配器（引用编辑器专属 DOM，主页会抛错） -->
+    <script src="/static/vendor/leaflet/leaflet.js"></script>
+    <script src="/static/js/map_adapter_leaflet.js"></script>
+    <script src="/static/js/track_preview.js"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

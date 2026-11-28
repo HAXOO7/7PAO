@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""协议客户端：设备指纹、请求头签名、收发与解密。移植自 pace-forge src/api/client.rs。
+
+一次请求的完整形态：
+  设备头 + timeStamp + nonce + uid + token
+    → tokenSign  = MD5(排序拼接 + 盐)
+    → headerSign = seal(上述全部头组成的 JSON)   ← 注意：是把 header 自身加密成信封
+    → body       = seal(业务 JSON)
+
+设备指纹按账号隔离并持久化（同账号永远同一 device_id，避免被判新设备撞 10121）。
+硬件头默认发空串（7.4.21 的 getHeaderMap 把这五项硬编码成 ""）。
+"""
+
+import base64
+import hashlib
+import json
+import os
+import time
+import uuid as _uuid
+
+import requests
+
+from .const import CODE_OK, HOSTS, REQ_RSA_PKCS1_B64
+from .envelope import SessionKeys, seal, open_response
+from .sign import token_sign
+
+# 真机装的就是 7.4.20/code 411（2026-11 实机取）；发旧版本号等于自报老客户端。
+DEFAULT_APP_VERSION = "7.4.21"
+
+# 设备标识文件（与数据目录同级、带账号 scope 摘要）
+_DEVICE_ID_FILE = ".codex007-device-id"
+
+
+def uuid_v4() -> str:
+    return str(_uuid.uuid4())
+
+
+def short_hash(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]
+
+
+def _luhn_check_digit(body_digits: list) -> int:
+    total = 0
+    for i, d in enumerate(reversed(body_digits)):
+        v = d
+        if i % 2 == 0:
+            v *= 2
+            if v > 9:
+                v -= 9
+        total += v
+    return ((10 - total % 10) % 10)
+
+
+def _sha256_hex(seed: str, salt: str) -> str:
+    h = hashlib.sha256()
+    h.update(seed.encode("utf-8"))
+    h.update(salt.encode("utf-8"))
+    return h.hexdigest()
+
+
+def _derive_mac(seed: str, salt: str) -> str:
+    x = _sha256_hex(seed, salt)
+    b = [x[i*2:i*2+2] for i in range(6)]
+    first = int(b[0], 16) | 0x02  # 本地管理位
+    b[0] = format(first, "02x")
+    return ":".join(b)
+
+
+class DeviceProfile:
+    """设备指纹。首次运行随机生成 device_id 后持久化，否则易被判异常设备。"""
+
+    def __init__(self, base_dir: str = None, scope: str = "",
+                 app_version: str = DEFAULT_APP_VERSION, hw_headers: str = "empty"):
+        self.app_version = app_version
+        self.physic_pixel = "1080x2400"
+        self.logic_pixel = "393x873"
+        self.is_root = "0"
+        self.os_type = "0"
+        self.device_name = "Android Device"
+        self.os_version = "13"
+        self.user_agent = "okhttp/4.12.0"
+        self.android_id = ""
+        self.bl_mac = ""
+        self.wifi_mac = ""
+        self.imei = ""
+        self.custom_device_id = ""
+        self.app_install_time = 0
+        self.app_update_time = 0
+        self.cpu_model = "arm64-v8a"
+        self.hw_headers = hw_headers
+        base = base_dir or os.path.join(os.path.expanduser("~"), ".codex007")
+        os.makedirs(base, exist_ok=True)
+        self.device_id = self._persistent_device_id(base, scope)
+        self._fill_derived_identity()
+
+    def _persistent_device_id(self, base: str, scope: str) -> str:
+        name = _DEVICE_ID_FILE if not scope else "%s-%s" % (_DEVICE_ID_FILE, short_hash(scope))
+        path = os.path.join(base, name)
+        if os.path.exists(path):
+            t = open(path).read().strip()
+            if len(t) == 32 and all(c in "0123456789abcdef" for c in t):
+                return t
+        import secrets
+        did = secrets.token_hex(16)
+        try:
+            with open(path, "w") as f:
+                f.write(did)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+        except OSError:
+            print("[client] 设备标识写盘失败 %s" % path)
+        return did
+
+    def _fill_derived_identity(self):
+        """由 device_id 派生其余设备标识：全部确定性，同一账号每次跑完全一致。"""
+        seed = self.device_id
+
+        def h(salt):
+            return _sha256_hex(seed, salt)
+
+        self.android_id = h("android_id")[:16]
+        self.custom_device_id = h("custom")[:32]
+        self.wifi_mac = _derive_mac(seed, "wifi")
+        self.bl_mac = _derive_mac(seed, "bt")
+        # IMEI：15 位 = "86" + 12 位数字 + Luhn 校验位
+        digits = [d for d in h("imei") if d.isdigit()][:12]
+        while len(digits) < 12:
+            digits.append(0)
+        body = [8, 6] + [int(d) for d in digits]
+        check = _luhn_check_digit(body)
+        self.imei = "".join(str(d) for d in body) + str(check)
+        base_ts = 1_690_000_000_000
+        off = int(h("inst")[:8], 16)
+        self.app_install_time = base_ts + off % (180 * 86_400_000)
+        self.app_update_time = self.app_install_time + off % (7 * 86_400_000)
+
+    def hw(self, value: str) -> str:
+        """硬件头开关：默认空串（7.4.21 硬编码），设 'derived' 才发派生假值。"""
+        return "" if self.hw_headers == "empty" else value
+
+
+class Credentials:
+    def __init__(self, uid=None, token=None, unid=None):
+        self.uid = uid
+        self.token = token
+        self.unid = unid
+
+
+class Client:
+    """协议客户端。默认不强制验签（部分接口返回明文无 s 字段）。"""
+
+    def __init__(self, device: DeviceProfile, egress_proxy: str = None,
+                 require_signature: bool = False, timeout: int = 20):
+        self.device = device
+        self.creds = Credentials()
+        self.require_signature = require_signature
+        self.timeout = timeout
+        self.agent = requests.Session()
+        self.agent.headers["User-Agent"] = device.user_agent
+        if egress_proxy:
+            self.agent.proxies = {"http": egress_proxy, "https": egress_proxy}
+
+    def with_credentials(self, uid=None, token=None, unid=None) -> "Client":
+        self.creds.uid = uid
+        self.creds.token = token
+        self.creds.unid = unid
+        return self
+
+    def build_headers(self):
+        """组装设备头 + 鉴权头 + tokenSign + headerSign。返回 (headers, session)。"""
+        now_ms = int(time.time() * 1000)
+        nonce = uuid_v4()
+        d = self.device
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "appVersion": d.app_version,
+            "physicPixel": d.physic_pixel,
+            "logicPixel": d.logic_pixel,
+            "isRoot": d.is_root,
+            "osType": d.os_type,
+            "cpuModel": d.cpu_model,
+            "deviceName": d.device_name,
+            "DeviceId": d.device_id,
+            "osVersion": d.os_version,
+            "timeStamp": str(now_ms),
+            "nonce": nonce,
+            "androidId": d.hw(d.android_id),
+            "blMac": d.hw(d.bl_mac),
+            "wifiMac": d.hw(d.wifi_mac),
+            "IMEI": d.hw(d.imei),
+            "appInstallTime": str(d.app_install_time),
+            "appUpdateTime": str(d.app_update_time),
+            "CustomDeviceId": d.hw(d.custom_device_id),
+        }
+        if self.creds.uid:
+            headers["uid"] = self.creds.uid
+        if self.creds.token:
+            headers["token"] = self.creds.token
+
+        sign_fields = {
+            "timeStamp": str(now_ms),
+            "token": self.creds.token or "",
+            "uid": self.creds.uid or "",
+        }
+        headers["tokenSign"] = token_sign(sign_fields)
+
+        header_json = json.dumps(headers, separators=(",", ":"))
+        env = seal(header_json)
+        headers["headerSign"] = env.wire
+        return headers, env.session
+
+    def request(self, method: str, url: str, body=None, extra_headers=None) -> str:
+        """发请求并解密响应，返回业务 JSON 原文。
+
+        POST body 同样打信封（encryptBody）；响应用 headerSign 的会话密钥解密。
+        """
+        headers, session = self.build_headers()
+        for k, v in (extra_headers or {}).items():
+            headers[k] = v
+        text = ""
+        if method.upper() == "POST" and body is not None:
+            body_env = seal(json.dumps(body, separators=(",", ":")))
+            resp = self.agent.post(url, headers=headers, data=body_env.wire,
+                                   timeout=self.timeout)
+        elif method.upper() == "GET":
+            resp = self.agent.get(url, headers=headers, timeout=self.timeout)
+        else:
+            raise ValueError("不支持的 method: %s" % method)
+        text = resp.text
+
+        if text.strip() == "":
+            raise ProtocolError("HTTP %d 响应为空" % resp.status_code)
+        if _is_server_fault(text):
+            raise ProtocolError(_server_fault_msg(text, resp.status_code))
+
+        looks_encrypted = ('"r"' in text) and ('"v"' in text)
+        if not looks_encrypted:
+            return text  # 明文接口（decryptResponse=false）
+        return open_response(text, session, require_signature=self.require_signature)
+
+
+class ProtocolError(Exception):
+    pass
+
+
+def _is_server_fault(text: str) -> bool:
+    return ("-10000" in text) or ("Forbid consumer" in text) or ("registry access list" in text)
+
+
+def _server_fault_msg(text: str, status: int) -> str:
+    return ("服务端集群故障（error=-10000，HTTP %d），跟你这边无关，别折腾本地环境：\n"
+            "%s\n\n这是对方后端内部服务调用被注册中心白名单拦下后原样透传，"
+            "登录/查记录/拉策略会一起失败。换网络、换账号、重装都没有用——等后端恢复即可。"
+            % (status, text[:200]))
+
+
+def expect_ok(body: str) -> dict:
+    """解析业务 JSON 并检查 error 字段；10000 通过，否则抛 ProtocolError。"""
+    v = json.loads(body)
+    code = v.get("error")
+    if code == CODE_OK:
+        return v
+    msg = v.get("message") or "未知错误"
+    if code == -10000:
+        raise ProtocolError(_server_fault_msg(msg, 200))
+    raise ProtocolError("业务错误 error=%s message=%s" % (code, msg))

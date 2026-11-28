@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Web 观察层（只读）：记录 / 详情 / 学期 / 排行 / 违规自查 / 日志尾读。
+
+复用 src.submit 的只读 fetch_*（records/observe/gates）。浏览器不能直连
+协议，登录凭据由前端提交到 /api/observe/login（仅存进程内存 + localStorage，
+不落盘），之后各端点复用该会话。全部接口不可用时安全降级为空/None，
+不阻塞、不崩。敏感值回显前过 textlog.redact_json。
+"""
+
+import json
+import os
+import re
+from typing import Dict, List, Optional
+
+from flask import jsonify
+
+from src.paths import get_writable_base
+from src.submit import (
+    Client, DeviceProfile, platform_login,
+    records as rec_mod, observe as obs_mod, gates, textlog,
+)
+
+# 进程内登录会话：login -> (Client, {"uid","token","unid"})
+_SESSIONS: Dict[str, tuple] = {}
+_MAX_SESSIONS = 8
+
+# 日志尾读上限（行）
+_LOG_MAX_LINES = 2000
+# 日志行着色前缀
+_LOG_MARK_RE = re.compile(r"^([√×⚠])\s*(.*)$")
+
+
+def _safe_client(phone: str, password: str):
+    """登录并返回已带凭据的 Client；失败 → None。按手机号复用进程会话。"""
+    phone = (phone or "").strip()
+    if not phone or not password:
+        return None
+    hit = _SESSIONS.get(phone)
+    if hit is not None:
+        client, _ = hit
+        return client
+    try:
+        client = Client(DeviceProfile(scope=phone))
+        client.with_credentials(uid=phone)
+        sess = platform_login(client, phone, password, log=lambda *_: None)
+        client.with_credentials(uid=sess["uid"], token=sess["token"], unid=sess.get("unid"))
+    except Exception:  # noqa: BLE001 - 登录失败安全降级
+        return None
+    # 控制会话数量，避免内存膨胀
+    if len(_SESSIONS) >= _MAX_SESSIONS and _SESSIONS:
+        _SESSIONS.pop(next(iter(_SESSIONS)))
+    _SESSIONS[phone] = (client, sess)
+    return client
+
+
+def login(phone: str, password: str) -> Optional[dict]:
+    client = _safe_client(phone, password)
+    if client is None:
+        return None
+    info = _SESSIONS[(phone or "").strip()][1]
+    return {"uid": info["uid"], "unid": info.get("unid"), "token": textlog.mask(info.get("token") or "")}
+
+
+def logout(phone: str) -> None:
+    _SESSIONS.pop((phone or "").strip(), None)
+
+
+def get_records(phone: str, password: str) -> List[dict]:
+    client = _safe_client(phone, password)
+    if client is None:
+        return []
+    rows = rec_mod.fetch_records(client, log=lambda *_: None)
+    return [
+        {
+            "rrid": r.rrid, "totalDis": r.total_dis, "totalTime": r.total_time,
+            "startTime": r.start_time, "complete": r.complete,
+            "avgStepFreq": r.avg_step_freq, "calorie": r.calorie,
+            "avgPower": r.avg_power, "totalSteps": r.total_steps,
+            "uuid": r.uuid, "statusInfo": r.status_info,
+        }
+        for r in rows
+    ]
+
+
+def get_detail(phone: str, password: str, rrid: int) -> dict:
+    client = _safe_client(phone, password)
+    if client is None:
+        return {}
+    d = rec_mod.fetch_detail(client, int(rrid), log=lambda *_: None)
+    return textlog.redact_json(d) if d else {}
+
+
+def get_semester(phone: str, password: str) -> Optional[dict]:
+    client = _safe_client(phone, password)
+    if client is None:
+        return None
+    s = obs_mod.fetch_semester(client, log=lambda *_: None)
+    return textlog.redact_json(s) if s else None
+
+
+def get_rank(phone: str, password: str, kind: str = "main", rtype: int = 1,
+             sort: int = 1, gender: int = 1, date: str = "") -> List[dict]:
+    client = _safe_client(phone, password)
+    if client is None:
+        return []
+    rows = obs_mod.fetch_rank(client, kind=kind, rtype=rtype, sort=sort,
+                              gender=gender, date=date, log=lambda *_: None)
+    return rows or []
+
+
+def get_cheat(phone: str, password: str) -> dict:
+    """违规自查。返回 {"available":bool, "clean":bool|None, "reason":str}。"""
+    client = _safe_client(phone, password)
+    if client is None:
+        return {"available": False, "clean": None, "reason": ""}
+    clean, reason = gates.check_cheatlist(client, client.creds.unid or 0, log=lambda *_: None)
+    return {"available": clean is not None, "clean": clean, "reason": reason or ""}
+
+
+def _log_path() -> str:
+    return os.path.join(get_writable_base(), "desktop.log")
+
+
+def get_log_tail(max_lines: int = _LOG_MAX_LINES) -> dict:
+    """读 desktop.log 尾部（脱敏 + √/×/⚠ 着色）。文件不存在 → available=False。"""
+    path = _log_path()
+    if not os.path.isfile(path):
+        return {"available": False, "path": path, "lines": []}
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    except OSError:
+        return {"available": False, "path": path, "lines": []}
+    tail = lines[-max_lines:]
+    out: List[dict] = []
+    for raw in tail:
+        text = raw.rstrip("\n")
+        kind = "plain"
+        m = _LOG_MARK_RE.match(text)
+        if m:
+            kind = {"√": "ok", "×": "err", "⚠": "warn"}[m.group(1)]
+            text = m.group(2)
+        elif "失败" in text or "错误" in text:
+            kind = "err"
+        elif "成功" in text:
+            kind = "ok"
+        out.append({"text": text, "kind": kind})
+    return {"available": True, "path": path, "lines": out}

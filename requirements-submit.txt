@@ -1,0 +1,6 @@
+# 刷入（submit）模块专用依赖（不影响普通 FIT/TCX 生成）
+# 安装: pip install -r requirements-submit.txt
+requests
+cryptography
+numpy
+opencv-python-headless
