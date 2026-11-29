@@ -73,6 +73,20 @@ def compute_report(data: ExportData, distance_km: float = None,
     speed_bottom = round(min(valid_speeds), 2) if valid_speeds else 0.0
     speed_top = round(max(valid_speeds), 2) if valid_speeds else 0.0
 
+    # 逐点序列（供「点进去看详细」折线图）：时间(s)/速度(m·s⁻¹)/单脚步频(spm)，
+    # 均匀下采样到 ≤240 点，避免巨页；保留首尾与整体形态。
+    series: List[dict] = []
+    n = len(tps)
+    if tps:
+        step = max(1, n // 240)
+        for i in range(0, n, step):
+            tps_i = tps[i]
+            series.append({
+                "t": int(total_time * i / max(n, 1)),
+                "speed": round(tps_i.speed or 0.0, 2),
+                "cadence": int(round((tps_i.run_cadence or 0) * 2)),  # 总步频 spm
+            })
+
     # 阶段配速：每 10s 一桶
     stages: List[dict] = []
     n = len(tps)
@@ -116,6 +130,7 @@ def compute_report(data: ExportData, distance_km: float = None,
         "speed_top": speed_top,
         "stages": stages,
         "points": n,
+        "series": series,
     }
 
 
@@ -123,6 +138,40 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
     """渲染暗色主题 HTML 报告。"""
     def esc(s):
         return html.escape(str(s))
+
+    # 「点进去看详细」：总览卡默认显示；阶段配速表 + 逐点曲线折叠在 <details> 里，
+    # 点「查看详情」才展开。默认收起避免巨页，展开后可逐桶/逐点核对官方字段。
+    series = rep.get("series") or []
+    # 逐点速度/步频折线（内联 SVG，无外部依赖；深色主题配色）
+    chart_svg = ""
+    if len(series) >= 2:
+        W, H, PAD = 840, 160, 30
+        tmax = series[-1]["t"] or 1
+        spmax = max((s["speed"] for s in series), default=1) or 1
+        cmmax = max((s["cadence"] for s in series), default=1) or 1
+        iw, ih = W - 2 * PAD, H - 2 * PAD
+        def pt(i, key, vmax):
+            x = PAD + (series[i]["t"] / tmax) * iw
+            y = H - PAD - (series[i][key] / vmax) * ih
+            return "%.1f,%.1f" % (x, y)
+        spd_pts = " ".join(pt(i, "speed", spmax) for i in range(len(series)))
+        cad_pts = " ".join(pt(i, "cadence", cmmax) for i in range(len(series)))
+        chart_svg = (
+            '<div class="chart"><svg viewBox="0 0 %d %d" width="100%%" height="%d" '
+            'preserveAspectRatio="none">'
+            '<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#2A3140"/>'
+            '<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#2A3140"/>'
+            '<polyline points="%s" fill="none" stroke="#3B5BD7" stroke-width="2"/>'
+            '<polyline points="%s" fill="none" stroke="#2F9E6F" stroke-width="1.5" stroke-dasharray="4 3"/>'
+            '</svg><div class="legend"><span style="color:#3B5BD7">速度 m/s</span>'
+            '<span style="color:#2F9E6F">步频 spm(总)</span></div></div>'
+            % (W, H, H, PAD, PAD, W - PAD, PAD, PAD, H - PAD, W - PAD, H - PAD,
+               spd_pts, cad_pts)
+        )
+    elif series:
+        chart_svg = '<div class="chart"><div class="sub">逐点序列不足，无法绘图</div></div>'
+    else:
+        chart_svg = '<div class="chart"><div class="sub">无逐点数据</div></div>'
 
     stage_rows = []
     for s in rep["stages"]:
@@ -149,6 +198,15 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
     td{font-family:'JetBrains Mono',monospace;font-size:12px;padding:6px 8px;border-bottom:1px solid #1E242E}
     h2{font-size:13px;color:#3B5BD7;margin:20px 0 6px}
     .scroll{max-height:340px;overflow:auto;border:1px solid #2A3140;border-radius:6px}
+    details.drill{margin-top:18px;border:1px solid #2A3140;border-radius:6px;background:#161B22}
+    details.drill summary{cursor:pointer;padding:12px 14px;font-weight:700;color:#3B5BD7;list-style:none}
+    details.drill summary::-webkit-details-marker{display:none}
+    details.drill summary::before{content:"▸ ";color:#5C6577}
+    details.drill[open] summary::before{content:"▾ "}
+    .drill-body{padding:0 14px 14px}
+    .chart{margin-top:10px;background:#0E1116;border:1px solid #1E242E;border-radius:6px;padding:10px}
+    .chart svg{display:block}
+    .legend{display:flex;gap:16px;margin-top:8px;font-size:11px;font-family:'JetBrains Mono',monospace}
     .foot{color:#5C6577;font-size:11px;margin-top:20px;border-top:1px solid #2A3140;padding-top:10px}
     """
     cards = [
@@ -175,14 +233,18 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
 <h1>跑步数据报告 · 完整信息</h1>
 <div class="sub">%s %s%s · 本地生成，可直接对照官方</div>
 <div class="grid">%s</div>
+<details class="drill"><summary>查看详情（阶段配速 + 逐点曲线）</summary><div class="drill-body">
+<h2>逐点速度 / 步频曲线</h2>
+%s
 <h2>阶段配速（每 10s 桶，前 200）</h2>
 <div class="scroll"><table>
 <thead><tr><th>桶</th><th>起点</th><th>本段km</th><th>配速</th><th>步频</th><th>速度</th></tr></thead>
 <tbody>%s</tbody></table></div>
+</div></details>
 <div class="foot">生成时间 %s · 文件 %s · 对齐官方记录页字段（距离/有效里程/时长/卡路里/功率/步数/步频/爬升/速度区间/状态 + reasonList 达标判定）</div>
 </div></body></html>""" % (css, esc(date_str), esc(start_str),
                           ("（" + esc(filepath_hint) + "）") if filepath_hint else "",
-                          card_html, stages_html,
+                          card_html, chart_svg, stages_html,
                           datetime.now().strftime("%Y-%m-%d %H:%M:%S"), esc(filepath_hint))
 
 

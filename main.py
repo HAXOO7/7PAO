@@ -262,7 +262,7 @@ def run_brush(args, engine: GenerationEngine, template_manager: TemplateManager)
     if result is None:
         print("无法生成轨迹，自检中止。")
         return
-    points, total_dist, total_time, total_steps, start_ms, speed_buckets, step_buckets = result
+    points, total_dist, total_time, total_steps, start_ms, speed_buckets, step_buckets, tcx_pts = result
 
     print("轨迹: %d 点 / %.1f m / %d s / %d 步" % (len(points), total_dist, total_time, total_steps))
 
@@ -280,11 +280,11 @@ def run_brush(args, engine: GenerationEngine, template_manager: TemplateManager)
     # 确认后才真提交（第二遍 allow_submit=True，确定性重跑，与第一遍数据一致）。
     if args.do_review:
         _review_submit(flow, points, total_dist, total_time, total_steps, start_ms,
-                       speed_buckets, step_buckets, args, res)
+                       speed_buckets, step_buckets, args, res, tcx_pts)
 
 
 def _review_submit(flow, points, total_dist, total_time, total_steps, start_ms,
-                   speed_buckets, step_buckets, args, res):
+                   speed_buckets, step_buckets, args, res, tcx_pts):
     """--review：第一遍 dry-run 之后，出完整 HTML 报告 + 交互确认，确认后才真提交。
 
     设计（对齐用户「看完数据再提交」的要求）：
@@ -305,24 +305,24 @@ def _review_submit(flow, points, total_dist, total_time, total_steps, start_ms,
     except Exception:  # noqa: BLE001 - 日期格式异常时报告退化为空
         run_date, start_dt = None, None
 
-    # 逐点轨迹（与第一遍同点位）：用 start_ms + 期望间隔 5s 近似逐点时间戳。
-    # run_cadence/speed 用桶均值近似（报告只用于人工核对，提交体仍用第一遍口径）。
-    n = len(points)
-    avg_speed = (total_dist / total_time) if total_time > 0 else 0.0
-    avg_cadence = (total_steps / total_time * 60.0) if total_time > 0 else 0.0
-    tps = []
-    base_ms = total_time * 1000 / n if n else 0
-    cum_m = 0.0
-    step_m = total_dist / n if n else 0.0
-    for i, (lat, lng, _ts) in enumerate(points):
-        cum_m += step_m
-        tps.append(TrackpointData(
-            time=(start_dt or datetime.datetime.now()).isoformat(),
-            latitude=lat, longitude=lng, altitude=0,
-            distance_meters=int(round(cum_m)),
-            run_cadence=int(round(avg_cadence / 2.0)),  # 单脚步频（总步频/2）
-            speed=float(avg_speed),
-        ))
+    # 逐点轨迹：直接用 _build_track_for_check 生成的真实 tcx_pts（逐点 speed/run_cadence/
+    # altitude/累计距离齐全）。不能用桶均值压平，否则逐点曲线在报告里会失真成一条直线。
+    # 这些 tcx_pts 就是提交体与第一遍 dry-run 用的同一份点位，数据口径一致。
+    tps = list(tcx_pts or [])
+    if not tps:  # 兜底：极端情况下无逐点数据，退回按 points 占位（曲线会退化但不崩）
+        n = len(points)
+        avg_speed = (total_dist / total_time) if total_time > 0 else 0.0
+        avg_cadence = (total_steps / total_time * 60.0) if total_time > 0 else 0.0
+        cum_m, step_m = 0.0, (total_dist / n if n else 0.0)
+        for lat, lng, _ts in points:
+            cum_m += step_m
+            tps.append(TrackpointData(
+                time=(start_dt or datetime.datetime.now()).isoformat(),
+                latitude=lat, longitude=lng, altitude=0,
+                distance_meters=int(round(cum_m)),
+                run_cadence=int(round(avg_cadence / 2.0)),
+                speed=float(avg_speed),
+            ))
 
     distance_km = round(total_dist / 1000.0, 2)
     export_data = ExportData(
@@ -339,6 +339,7 @@ def _review_submit(flow, points, total_dist, total_time, total_steps, start_ms,
     )
     print("-" * 60)
     print("[review] 完整报告已生成: %s" % report_path)
+    avg_speed = (total_dist / total_time) if total_time > 0 else 0.0
     print("[review] 距离 %.2f km / %d s / %d 步 / 速度 %.2f m/s" % (distance_km, total_time, total_steps, avg_speed))
     print("[review] 先打开报告核对总+阶段数据，无误再确认提交。")
     try:
@@ -405,7 +406,8 @@ def _select_reference(flow, args):
 def _build_track_for_check(args, engine, template_manager, config, date,
                            cadence_anchor_spm=None):
     """生成轨迹点位并返回 (points, total_dist, total_time, total_steps, start_ms,
-    speed_buckets, step_buckets)。桶用步频拟人化模型的逐点步频/速度按 10s 聚合。"""
+    speed_buckets, step_buckets, tcx_pts)。桶用步频拟人化模型的逐点步频/速度按 10s 聚合；
+    tcx_pts 保留逐点真实速度/步频，供 --review 出完整报告（不能压成均值，否则曲线失真）。"""
     from src.core.models import GeoPoint
     from src.core.track_analyzer import TrackAnalyzer
     from src.core.track_generator import TrackGenerator
@@ -477,7 +479,7 @@ def _build_track_for_check(args, engine, template_manager, config, date,
                               "begin_time": bi * 10 * 1000, "end_time": (bi * 10 + 10) * 1000})
     # 步频驱动总步数（替代固定 2.5）：与桶和一致
     total_steps = sum(b["steps_num"] for b in step_buckets)
-    return points, measured, duration, total_steps, start_ms, speed_buckets, step_buckets
+    return points, measured, duration, total_steps, start_ms, speed_buckets, step_buckets, tcx_pts
 
 
 def list_tracks(config_manager: ConfigManager):
