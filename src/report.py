@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""本地完整报告（生成后即可看，无需上传平台）。
+
+从 ExportData 算出对齐官方记录页的字段：总信息（距离/时长/卡路里/配速/
+步频/爬升/配速区间）+ 阶段配速（每 10s 桶）+ 逐点步频/速度曲线。
+输出 HTML（暗色主题），浏览器直接打开对照官方。
+
+核心目的：之前「生成完只能看 日期/距离/配速/时长/卡路里，详细要上传后
+才看得到」的弊端，现在生成完就地出全量报告，能直接核对数据是否符合。
+"""
+
+import html
+import math
+import os
+from datetime import datetime
+from typing import List
+
+from src.core.models import ExportData
+
+
+def pace_str(min_per_km: float) -> str:
+    if min_per_km <= 0:
+        return "-"
+    return "%d:%02d" % (int(min_per_km), int(round((min_per_km - int(min_per_km)) * 60)))
+
+
+def dur_str(sec: float) -> str:
+    sec = int(sec or 0)
+    return "%d:%02d:%02d" % (sec // 3600, (sec % 3600) // 60, sec % 60)
+
+
+def total_ascent(trackpoints) -> int:
+    """累计爬升（米）：相邻点海拔上升累加，下降不计。"""
+    up = 0
+    prev = None
+    for tp in trackpoints:
+        a = tp.altitude or 0
+        if prev is not None and a > prev:
+            up += int(a - prev)
+        prev = a
+    return up
+
+
+def compute_report(data: ExportData, distance_km: float = None,
+                   calories: int = None, weight: float = 68.0) -> dict:
+    """从 ExportData 算全量报告字段。卡路里/功率用官方公式（与提交体同口径）。"""
+    tps = data.trackpoints or []
+    total_time = data.duration_seconds or 0
+    km = data.distance_km if distance_km is None else distance_km
+    # 卡路里/功率：优先官方公式（与 submit 提交体一致，平台显示的就是这个值），
+    # 与简单估算不同——避免报告与平台对不上。
+    from src.submit.submit_body import official_kcal, avg_power
+    off_cal = official_kcal(weight, int(total_time), km * 1000.0)
+    off_pow = avg_power(weight, km * 1000.0, int(total_time))
+    cal = calories if calories is not None else data.calories
+
+    pace = (total_time / 60.0) / km if km > 0 else 0.0
+    # 步频/步数对齐 submit 提交体口径（submit_body.py）：
+    #   total_steps  = 平均总步频(双脚 spm) × 时长(min)
+    #   avgStepFreq  = total_steps / total_time × 60（每分钟总步数，对齐官方 avgStepFreq）
+    # 逐点 run_cadence 是单脚 spm，总步频 = ×2。
+    avg_single = (sum(tp.run_cadence or 0 for tp in tps) / len(tps)) if tps else 0.0
+    total_cadence = int(round(avg_single * 2))
+    total_steps = int(round(total_time / 60.0 * total_cadence)) if (total_time > 0 and total_cadence) else 0
+    avg_step_freq = max(1, int(round(total_steps / total_time * 60.0))) if total_time > 0 else 0
+    ascent = total_ascent(tps)
+
+    # 速度区间（对齐 Neko 官方 speedBottom/speedTop，单位 m/s）：
+    # 取逐点速度的 min~max（过滤 0，避免转弯/起步哨兵值）。
+    speeds = [tp.speed or 0 for tp in tps]
+    valid_speeds = [s for s in speeds if s > 0.5]
+    speed_bottom = round(min(valid_speeds), 2) if valid_speeds else 0.0
+    speed_top = round(max(valid_speeds), 2) if valid_speeds else 0.0
+
+    # 阶段配速：每 10s 一桶
+    stages: List[dict] = []
+    n = len(tps)
+    if tps:
+        sec_per_bucket = (total_time / max(n, 1))
+        bucket_count = max(int(total_time // 10), 1)
+        pts_per_bucket = max(n // bucket_count, 1)
+        for bi in range(bucket_count):
+            lo, hi = bi * pts_per_bucket, min((bi + 1) * pts_per_bucket, n)
+            seg = range(lo, hi) if hi > lo else range(0, 0)
+            seg_spd = [(tps[i].speed or 0) for i in seg]
+            seg_cad = [(tps[i].run_cadence or 0) for i in seg]
+            avg_spd = (sum(seg_spd) / len(seg_spd)) if seg_spd else 0
+            avg_cad = (sum(seg_cad) / len(seg_cad)) if seg_cad else 0
+            bucket_pace = (16.6667 / avg_spd) if avg_spd > 0 else 0  # 10s 桶配速 min/km（16.67/speed）
+            stages.append({
+                "idx": bi + 1,
+                "t0": int(bi * 10),
+                "km": round(km * (hi - lo) / max(n, 1), 3),
+                "pace": round(bucket_pace, 2),
+                "pace_str": pace_str(bucket_pace),
+                "cadence": int(round(avg_cad)),
+                "speed": round(avg_spd, 2),
+            })
+
+    return {
+        "date": data.date,
+        "start": data.start_time,
+        "distance_km": round(km, 2),
+        "duration_sec": int(total_time),
+        "duration_str": dur_str(total_time),
+        "calories": cal or 0,
+        "official_kcal": off_cal,
+        "official_power": off_pow,
+        "total_steps": total_steps,
+        "avg_pace": pace,
+        "avg_pace_str": pace_str(pace),
+        "avg_cadence": avg_step_freq,
+        "ascent": ascent,
+        "speed_bottom": speed_bottom,
+        "speed_top": speed_top,
+        "stages": stages,
+        "points": n,
+    }
+
+
+def render_html(rep: dict, filepath_hint: str = "") -> str:
+    """渲染暗色主题 HTML 报告。"""
+    def esc(s):
+        return html.escape(str(s))
+
+    stage_rows = []
+    for s in rep["stages"]:
+        stage_rows.append(
+            "<tr><td>{idx}</td><td>{t0}s</td><td>{km}</td>"
+            "<td>{pace_str} /km</td><td>{cadence} spm</td><td>{speed} m/s</td></tr>".format(**s)
+        )
+    stages_html = "\n".join(stage_rows[:200])  # 超长只列前 200 桶，避免巨页
+
+    date_str = rep["date"].strftime("%Y-%m-%d") if rep.get("date") else ""
+    start_str = rep["start"].strftime("%H:%M:%S") if rep.get("start") else ""
+
+    css = """
+    body{background:#0E1116;color:#E6EAF2;font:14px 'Noto Sans SC','Segoe UI',sans-serif;margin:0;padding:20px}
+    .wrap{max-width:880px;margin:0 auto}
+    h1{font-size:18px;margin:0 0 4px} .sub{color:#5C6577;font-size:12px;margin-bottom:16px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+    .card{background:#161B22;border:1px solid #2A3140;border-radius:6px;padding:12px}
+    .card .k{color:#5C6577;font-size:11px;font-family:'JetBrains Mono',monospace}
+    .card .v{font-size:20px;font-weight:700;font-family:'JetBrains Mono',monospace;margin-top:4px}
+    table{width:100%;border-collapse:collapse;margin-top:8px}
+    th{color:#5C6577;font-family:'JetBrains Mono',monospace;font-size:11px;text-transform:uppercase;
+       letter-spacing:.06em;padding:6px 8px;border-bottom:1px solid #2A3140;text-align:left}
+    td{font-family:'JetBrains Mono',monospace;font-size:12px;padding:6px 8px;border-bottom:1px solid #1E242E}
+    h2{font-size:13px;color:#3B5BD7;margin:20px 0 6px}
+    .scroll{max-height:340px;overflow:auto;border:1px solid #2A3140;border-radius:6px}
+    .foot{color:#5C6577;font-size:11px;margin-top:20px;border-top:1px solid #2A3140;padding-top:10px}
+    """
+    cards = [
+        ("距离", "%s km" % rep["distance_km"]),
+        ("时长", rep["duration_str"]),
+        ("配速", "%s /km" % rep["avg_pace_str"]),
+        ("卡路里(官方)", "%d kcal" % rep["official_kcal"]),
+        ("功率", "%d W" % rep["official_power"]),
+        ("步数", str(rep["total_steps"])),
+        ("步频", "%d spm" % rep["avg_cadence"]),
+        ("爬升", "%s m" % rep["ascent"]),
+        ("速度区间", "%.2f ~ %.2f m/s" % (rep["speed_bottom"], rep["speed_top"])),
+        ("轨迹点", str(rep["points"])),
+    ]
+    card_html = "".join(
+        '<div class="card"><div class="k">%s</div><div class="v">%s</div></div>' % (esc(k), esc(v))
+        for k, v in cards)
+
+    return """<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7PAO 跑步数据报告</title><style>%s</style></head>
+<body><div class="wrap">
+<h1>跑步数据报告 · 完整信息</h1>
+<div class="sub">%s %s%s · 本地生成，可直接对照官方</div>
+<div class="grid">%s</div>
+<h2>阶段配速（每 10s 桶，前 200）</h2>
+<div class="scroll"><table>
+<thead><tr><th>桶</th><th>起点</th><th>本段km</th><th>配速</th><th>步频</th><th>速度</th></tr></thead>
+<tbody>%s</tbody></table></div>
+<div class="foot">生成时间 %s · 文件 %s · 对齐官方记录页字段（距离/有效里程/时长/卡路里/功率/步数/步频/爬升/速度区间/状态 + reasonList 达标判定）</div>
+</div></body></html>""" % (css, esc(date_str), esc(start_str),
+                          ("（" + esc(filepath_hint) + "）") if filepath_hint else "",
+                          card_html, stages_html,
+                          datetime.now().strftime("%Y-%m-%d %H:%M:%S"), esc(filepath_hint))
+
+
+def build_report_file(data: ExportData, out_dir: str, filename: str = None,
+                     open_browser: bool = False, distance_km: float = None,
+                     calories: int = None) -> str:
+    """生成 HTML 报告文件，返回路径。open_browser=True 时弹浏览器。"""
+    rep = compute_report(data, distance_km, calories)
+    os.makedirs(out_dir, exist_ok=True)
+    fn = filename or ("%s_report.html" % (data.date.strftime("%Y-%m-%d") if data.date else "run"))
+    path = os.path.join(out_dir, fn)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(render_html(rep, os.path.basename(getattr(data, "_src_file", "") or "")))
+    if open_browser:
+        try:
+            import webbrowser
+            webbrowser.open(path)
+        except Exception:
+            pass
+    return path

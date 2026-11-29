@@ -45,11 +45,11 @@ class SubmitFlow:
 
     def __init__(self, uid: str, scope: str = None,
                  base_dir: str = None, allow_submit: bool = False,
-                 tz_offset_sec: int = 8 * 3600, log=print):
+                 tz_offset_sec: int = 8 * 3600, log=print, preset: str = None):
         self.uid = uid
         self.scope = scope or uid
         base = base_dir or os.path.join(os.path.expanduser("~"), ".codex007")
-        self.device = DeviceProfile(base_dir=base, scope=self.scope)
+        self.device = DeviceProfile(base_dir=base, scope=self.scope, preset=preset)
         self.client = Client(self.device)
         self.allow_submit = allow_submit
         self.tz_offset_sec = tz_offset_sec
@@ -118,6 +118,14 @@ class SubmitFlow:
             return SubmitResult(ok=False, dry_run=True, report=report,
                                 message="自检有致命项，已拦截（未发任何请求）",
                                 blocked_reason="selfcheck fatal")
+
+        # 1.0 数据合理性硬校验：距离/时长/配速/步频超真人合理区间 → 直接拒传
+        #     （安全稳定核心：明显不像真人的数据宁可拒，不发给平台触发风控）
+        sanity = _data_sanity_check(total_distance_m, total_time_sec, total_steps)
+        if sanity is not None:
+            return SubmitResult(ok=False, dry_run=(not self.allow_submit), report=report,
+                                message="数据不符，拒传：%s" % sanity,
+                                blocked_reason="data sanity fail")
 
         if not self.allow_submit:
             # 预演：展示真要提交时会发的 objectKey / 报文骨架 / 签名（不发请求）
@@ -291,6 +299,36 @@ class SubmitFlow:
             self.log("[preview][gate] " + ln)
         self.log("[preview] 未发任何写请求。")
         return body["signature"]
+
+
+# 数据合理性硬校验阈值（真人校园跑合理区间；超区间说明生成参数不合理，拒传）
+_DIST_RANGE_M = (500, 20000)        # 单次距离 0.5 ~ 20 km
+_PACE_RANGE = (3.0, 15.0)          # 配速 min/km
+_CADENCE_RANGE = (90, 220)         # 总步频 spm（含步频分桶均值）
+_STEP_PER_KM_RANGE = (700, 2600)   # 步数/公里
+
+
+def _data_sanity_check(total_distance_m: int, total_time_sec: int, total_steps: int):
+    """距离/时长/配速/步频/步数 是否落在真人合理区间。返回 None=通过，否则原因字符串。
+
+    这是「数据不符直接拒传」的守门：宁可拒，不把明显不像真人的数据发给平台。
+    """
+    if not total_distance_m or not total_time_sec:
+        return "距离或时长缺失"
+    km = total_distance_m / 1000.0
+    if not (_DIST_RANGE_M[0] <= total_distance_m <= _DIST_RANGE_M[1]):
+        return "距离 %.1f km 超合理区间 %s m" % (km, _DIST_RANGE_M)
+    pace = (total_time_sec / 60.0) / km
+    if not (_PACE_RANGE[0] <= pace <= _PACE_RANGE[1]):
+        return "配速 %.1f min/km 超合理区间 %s" % (pace, _PACE_RANGE)
+    if total_steps:
+        cadence = total_steps / 60.0 / (total_time_sec / 3600.0) if total_time_sec > 0 else 0
+        if cadence and not (_CADENCE_RANGE[0] <= cadence <= _CADENCE_RANGE[1]):
+            return "步频 %.0f spm 超合理区间 %s" % (cadence, _CADENCE_RANGE)
+        spk = total_steps / km
+        if not (_STEP_PER_KM_RANGE[0] <= spk <= _STEP_PER_KM_RANGE[1]):
+            return "步数/公里 %.0f 超合理区间 %s" % (spk, _STEP_PER_KM_RANGE)
+    return None
 
 
 def _is_explicit_reject(msg: str) -> bool:

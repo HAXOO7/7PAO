@@ -2,7 +2,23 @@
 
 本项目所有显著变更记录于此。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [3.2.0] - 2026-11-29
+
+运动世界校园协议级刷入 + 本地完整报告 + 三种提交模式（直接提交 / 看完数据再提交 / 只生成）。
+
+### Feat
+
+- 新增设备多预设（`--device-preset`）：android_redmi / ios_iphone15 / ios_iphone14 / android_xiaomi13 / android_oppo，机型外壳可切换，不再写死 Android 7.4.21；device_id 仍按账号恒定（防 10121 锁号），安装时间按平台惯例
+- 新增参考数据质量过滤（`--ref`）：默认 auto 选最近达标记录但剔除疑似刷的并给警告；可手动 `--ref rrid` 挑真实跑的数据
+- 新增数据不符拒传：距离/时长/配速/步频/步数超真人区间时自检直接拦截，不提交
+- 新增本地完整 HTML 报告（暗色主题）：总览卡 + 阶段配速 + 逐点曲线，数据口径对齐官方（卡路里/功率/总步频/速度区间 m/s），生成后可直接对照官方字段
+- 时间简化：`--duration-min` 自动算结束时间，配速反推；`--start-time` 可设（默认 07:00）
+- 城市默认「冰岛」做异地风控锚点（`--address` 可覆盖为学校所在城市）
+- 新增 `--review` 模式：看完数据再提交（先 dry-run 出报告 + 自检 + 数据校验，Y/N 确认后才真提交）；`--submit` 直接提交；默认只生成 dry-run
+
+### Change
+
+- 数据口径修正：卡路里用官方 MET 分段 `official_kcal`、功率 `avg_power`、步频用总步频 spm（与提交体同口径）、速度区间对齐 Neko speedBottom/speedTop（m/s）
 
 ## [3.1.3] - 2026-11-04
 

@@ -33,6 +33,21 @@ GET_ONE_PATH = "/api/v70260/runnings/get_one_record"
 # 自动模式默认取最近几条达标记录做参照（越多越稳，但取太多次数无意义）。
 AUTO_REF_COUNT = 3
 
+# 真人合理区间（auto 模式质量过滤用）：步频 spm 与配速 min/km。
+# 超区间的达标记录疑似「非真人刷的」，剔除并警告，避免拿假数据当锚点。
+HUMAN_CADENCE_RANGE = (120, 190)      # 总步频 spm
+HUMAN_PACE_RANGE = (5.0, 12.0)        # 配速 min/km
+
+
+def is_human_plausible(rec: "ReferenceRecord") -> bool:
+    """记录步频/配速是否落在真人合理区间（疑似刷的会超区间）。"""
+    if rec.avg_step_freq and not (HUMAN_CADENCE_RANGE[0] <= rec.avg_step_freq <= HUMAN_CADENCE_RANGE[1]):
+        return False
+    pace = rec.pace_min_per_km
+    if pace and not (HUMAN_PACE_RANGE[0] <= pace <= HUMAN_PACE_RANGE[1]):
+        return False
+    return True
+
 
 @dataclass
 class ReferenceRecord:
@@ -156,13 +171,26 @@ def build_anchor(records: List[ReferenceRecord], source: str,
 
 
 def auto_reference(client: Client, max_count: int = AUTO_REF_COUNT, log=print) -> ReferenceAnchor:
-    """默认行为：自动选最近的达标记录。一条都没有 → none（纯模型）。"""
+    """默认行为：自动选最近的达标记录（经真人合理区间过滤）。
+
+    质量过滤：步频/配速超合理区间的达标记录（疑似非真人刷的）会被剔除并警告；
+    全被剔 → 回退纯模型。锚点只用于开始前参考，提交前可手动 --ref 覆盖。
+    """
     records = fetch_record_list(client, log)
     qualified = [r for r in records if r.is_qualified]
     if not qualified:
         log("[reference] 无达标记录，回退纯模型（不参考）")
         return ReferenceAnchor(records=[], source="none")
-    anchor = build_anchor(records, "auto", max_count)
+    plausible = [r for r in qualified if is_human_plausible(r)]
+    skipped = [r for r in qualified if not is_human_plausible(r)]
+    if skipped:
+        log("[reference] ⚠ 剔除 %d 条疑似非真人数据（步频/配速超合理区间）: rrid=%s"
+            % (len(skipped), [r.rrid for r in skipped[:5]]))
+    if not plausible:
+        log("[reference] 达标记录均超合理区间，疑似非真人，回退纯模型。"
+            "若要参考请手动 --ref <rrid> 挑真实跑的。")
+        return ReferenceAnchor(records=[], source="none")
+    anchor = build_anchor(plausible, "auto", max_count)
     log("[reference] 自动参考: %s" % anchor.summary())
     return anchor
 

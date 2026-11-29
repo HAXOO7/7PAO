@@ -71,15 +71,23 @@ class DeviceProfile:
     """设备指纹。首次运行随机生成 device_id 后持久化，否则易被判异常设备。"""
 
     def __init__(self, base_dir: str = None, scope: str = "",
-                 app_version: str = DEFAULT_APP_VERSION, hw_headers: str = "empty"):
-        self.app_version = app_version
-        self.physic_pixel = "1080x2400"
-        self.logic_pixel = "393x873"
+                 app_version: str = DEFAULT_APP_VERSION, hw_headers: str = "empty",
+                 preset: str = None, custom: object = None):
+        # 外壳：默认预设 / 指定预设 / 自定义 DevicePreset。
+        # 核心是 device_id 持久化（按账号 scope）；这里只是机型外壳，安全稳定。
+        from . import device_profiles as dp
+        profile = (custom or dp.get_preset(preset or dp.DEFAULT_PRESET))
+        self.platform = profile.platform
+        self.app_version = app_version or profile.app_version
+        self.physic_pixel = profile.physic_pixel
+        self.logic_pixel = profile.logic_pixel
+        self.install_days = profile.install_days
         self.is_root = "0"
-        self.os_type = "0"
-        self.device_name = "Android Device"
-        self.os_version = "13"
-        self.user_agent = "okhttp/4.12.0"
+        self.os_type = "0" if profile.platform == "android" else "1"
+        self.device_name = profile.device_name
+        self.os_version = profile.os_version
+        self.user_agent = profile.user_agent
+        self.cpu_model = profile.cpu_model
         self.android_id = ""
         self.bl_mac = ""
         self.wifi_mac = ""
@@ -132,9 +140,13 @@ class DeviceProfile:
         body = [8, 6] + [int(d) for d in digits]
         check = _luhn_check_digit(body)
         self.imei = "".join(str(d) for d in body) + str(check)
-        base_ts = 1_690_000_000_000
+        # 安装时间按平台惯例（iOS 3 天 / Android 90 天），逐请求不漂移。
+        # 加确定性小偏移（按 device_id），同账号恒定、跨账号不同。
         off = int(h("inst")[:8], 16)
-        self.app_install_time = base_ts + off % (180 * 86_400_000)
+        import time as _time
+        now_ms = int(_time.time() * 1000)
+        install_days = getattr(self, "install_days", 90)
+        self.app_install_time = now_ms - install_days * 86_400_000 - (off % 3_600_000)
         self.app_update_time = self.app_install_time + off % (7 * 86_400_000)
 
     def hw(self, value: str) -> str:

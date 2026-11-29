@@ -77,6 +77,38 @@ class TestAutoReference:
         assert not anchor.active
 
 
+class TestAutoQualityFilter:
+    """auto 模式剔除疑似非真人（步频/配速超合理区间）的记录。"""
+
+    def test_skips_suspicious_cadence(self):
+        rows = [
+            _row(1, 3000, 1800, 3600, 150, complete=True),   # 真人合理
+            _row(2, 3000, 600, 3600, 300, complete=True),    # 步频 300 spm 超区间（疑似刷的）
+        ]
+        client = FakeClient(rows)
+        anchor = R.auto_reference(client, log=lambda *_: None)
+        assert anchor.active
+        assert [r.rrid for r in anchor.records] == [1], "rrid 2 应被剔除"
+
+    def test_all_suspicious_falls_back_to_none(self):
+        rows = [
+            _row(1, 3000, 600, 3600, 300, complete=True),    # 步频 300 超区间
+            _row(2, 3000, 600, 3600, 310, complete=True),    # 步频 310 超区间
+        ]
+        client = FakeClient(rows)
+        anchor = R.auto_reference(client, log=lambda *_: None)
+        assert not anchor.active, "全超区间应回退纯模型"
+        assert anchor.source == "none"
+
+    def test_is_human_plausible(self):
+        ok = R.ReferenceRecord(rrid=1, total_dis=3000, total_time=1800,
+                              total_steps=3600, avg_step_freq=160, complete=True)
+        bad = R.ReferenceRecord(rrid=2, total_dis=3000, total_time=1800,
+                                total_steps=3600, avg_step_freq=300, complete=True)
+        assert R.is_human_plausible(ok)
+        assert not R.is_human_plausible(bad)
+
+
 class TestManualReference:
     def test_manual_keeps_order_and_drops_missing(self):
         rows = [

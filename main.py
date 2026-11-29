@@ -66,6 +66,8 @@ def generate_by_daily_range(args, engine: GenerationEngine, template_manager: Te
         "apply_correction": not args.no_correction,
         "enable_pace_fluctuation": not args.no_pace_fluctuation,
         "create_zip": args.zip,
+        "create_report": getattr(args, "report", False),
+        "open_report": getattr(args, "open_report", False),
     }
     if args.track:
         overrides["track_id"] = args.track
@@ -109,6 +111,8 @@ def generate_by_total_km(args, engine: GenerationEngine, template_manager: Templ
         "apply_correction": not args.no_correction,
         "enable_pace_fluctuation": not args.no_pace_fluctuation,
         "create_zip": args.zip,
+        "create_report": getattr(args, "report", False),
+        "open_report": getattr(args, "open_report", False),
         "weekend_factor": args.weekend_factor,
         "rest_days_per_week": args.rest_days_per_week,
         "min_daily_km": args.min_daily_km,
@@ -158,11 +162,16 @@ def generate_single_file(args, engine: GenerationEngine, template_manager: Templ
         "apply_correction": not args.no_correction,
         "enable_pace_fluctuation": not args.no_pace_fluctuation,
         "create_zip": args.zip,
+        "create_report": getattr(args, "report", False),
+        "open_report": getattr(args, "open_report", False),
     }
     if args.track:
         overrides["track_id"] = args.track
     if args.format:
         overrides["output_format"] = args.format
+    if args.duration_min > 0:
+        # 固定时长优先：配速由 距离/时长 反推，结束时间 = 开始 + 时长
+        overrides["fixed_duration_min"] = args.duration_min
     if args.pace:
         # 单文件模式使用固定配速
         overrides["min_pace"] = args.pace
@@ -226,7 +235,12 @@ def run_brush(args, engine: GenerationEngine, template_manager: TemplateManager)
 
     date = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
 
-    flow = SubmitFlow(uid=args.uid, allow_submit=args.do_submit)
+    # review 模式：先 dry-run（出报告 + 自检 + 数据校验），交互确认后再真提交
+    allow = args.do_submit or args.do_review
+    if args.do_review:
+        allow = False  # 第一遍先不提交，看完数据再定
+    flow = SubmitFlow(uid=args.uid, allow_submit=allow,
+                      preset=getattr(args, "device_preset", None))
     # 可选登录：拉四道在线门（只读）；缺凭据则各门降级为「接口不可用」
     if args.login_phone and args.password:
         from src.submit import platform_login
@@ -261,6 +275,102 @@ def run_brush(args, engine: GenerationEngine, template_manager: TemplateManager)
     print(res.message)
     if res.blocked_reason:
         print("拦截原因: %s" % res.blocked_reason)
+
+    # --review：第一遍是 dry-run（不出报告、不提交）。这里出完整报告 + 交互确认，
+    # 确认后才真提交（第二遍 allow_submit=True，确定性重跑，与第一遍数据一致）。
+    if args.do_review:
+        _review_submit(flow, points, total_dist, total_time, total_steps, start_ms,
+                       speed_buckets, step_buckets, args, res)
+
+
+def _review_submit(flow, points, total_dist, total_time, total_steps, start_ms,
+                   speed_buckets, step_buckets, args, res):
+    """--review：第一遍 dry-run 之后，出完整 HTML 报告 + 交互确认，确认后才真提交。
+
+    设计（对齐用户「看完数据再提交」的要求）：
+      1. 用与第一遍完全相同的点位/桶，构造 ExportData 出本地 HTML 报告（可点进看总+阶段详情）。
+      2. 打印报告路径 + 关键摘要，提示用户先核对数据。
+      3. 读 Y/N 确认：Y → 新建 SubmitFlow(allow_submit=True) 确定性重跑提交；N/非 Y → 取消，不发写请求。
+    确认前绝不发任何写请求（fail-closed）。第二遍与第一遍同点位同桶，数据一致。
+    """
+    from src.core.models import ExportData, TrackpointData
+    from src.report import build_report_file
+
+    # 报告需逐点数据（TrackpointData）。第一遍 dry-run 只回了聚合桶，这里按点位补齐。
+    # 复用 _build_track_for_check 已算好的 speed_buckets/step_buckets 做阶段配速口径。
+    start_hour = getattr(args, "start_time", "07:00")
+    try:
+        run_date = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
+        start_dt = datetime.datetime.strptime(args.date + " " + start_hour, "%Y-%m-%d %H:%M")
+    except Exception:  # noqa: BLE001 - 日期格式异常时报告退化为空
+        run_date, start_dt = None, None
+
+    # 逐点轨迹（与第一遍同点位）：用 start_ms + 期望间隔 5s 近似逐点时间戳。
+    # run_cadence/speed 用桶均值近似（报告只用于人工核对，提交体仍用第一遍口径）。
+    n = len(points)
+    avg_speed = (total_dist / total_time) if total_time > 0 else 0.0
+    avg_cadence = (total_steps / total_time * 60.0) if total_time > 0 else 0.0
+    tps = []
+    base_ms = total_time * 1000 / n if n else 0
+    cum_m = 0.0
+    step_m = total_dist / n if n else 0.0
+    for i, (lat, lng, _ts) in enumerate(points):
+        cum_m += step_m
+        tps.append(TrackpointData(
+            time=(start_dt or datetime.datetime.now()).isoformat(),
+            latitude=lat, longitude=lng, altitude=0,
+            distance_meters=int(round(cum_m)),
+            run_cadence=int(round(avg_cadence / 2.0)),  # 单脚步频（总步频/2）
+            speed=float(avg_speed),
+        ))
+
+    distance_km = round(total_dist / 1000.0, 2)
+    export_data = ExportData(
+        date=run_date, start_time=start_dt,
+        distance_km=distance_km, duration_seconds=total_time,
+        calories=0, trackpoints=tps,
+    )
+    out_dir = os.path.abspath(os.path.join("output", "review"))
+    report_path = build_report_file(
+        export_data, out_dir,
+        filename=("brush_review_%s_%skm.html" % ((run_date or "run").strftime("%Y-%m-%d") if run_date else "run", distance_km)),
+        open_browser=False,
+        distance_km=distance_km,
+    )
+    print("-" * 60)
+    print("[review] 完整报告已生成: %s" % report_path)
+    print("[review] 距离 %.2f km / %d s / %d 步 / 速度 %.2f m/s" % (distance_km, total_time, total_steps, avg_speed))
+    print("[review] 先打开报告核对总+阶段数据，无误再确认提交。")
+    try:
+        ans = (input("[review] 数据 OK？输入 Y 提交 / N 取消（默认 N）: ").strip().lower()
+               or "n")
+    except (EOFError, KeyboardInterrupt):
+        ans = "n"
+    if ans != "y":
+        print("[review] 已取消，未提交任何写请求。")
+        return
+
+    # 确认后才真提交：新建 allow_submit=True 的 flow（确定性重跑，同点位同桶），
+    # 与第一遍 dry-run 数据一致，避免改动第一遍 flow 状态。
+    from src.submit.flow import SubmitFlow
+    commit_flow = SubmitFlow(uid=flow.uid, allow_submit=True,
+                            preset=getattr(args, "device_preset", None))
+    # 登录态透传（若第一遍已登录）
+    try:
+        commit_flow.client.with_credentials(
+            uid=flow.client.creds.uid, token=flow.client.creds.token,
+            unid=getattr(flow.client.creds, "unid", None))
+    except Exception:  # noqa: BLE001
+        pass
+    res2 = commit_flow.run(points, total_time, total_dist, total_steps,
+                          start_ms, start_ms + total_time * 1000,
+                          checkpoints=[], expected_interval_sec=5.0,
+                          pace_range=(4.0, 10.0), step_range=(60, 250),
+                          speed_buckets=speed_buckets, step_buckets=step_buckets)
+    print("-" * 60)
+    print(res2.message)
+    if res2.blocked_reason:
+        print("拦截原因: %s" % res2.blocked_reason)
 
 
 def _select_reference(flow, args):
@@ -307,10 +417,15 @@ def _build_track_for_check(args, engine, template_manager, config, date,
                          cadence_anchor_spm=cadence_anchor_spm)
 
     distance_m = args.distance * 1000.0
-    pace = args.pace or config.min_pace
-    duration = int(distance_m / 1000.0 * pace * 60.0)
-
-    start_time = datetime.datetime.strptime(args.date + " 07:00", "%Y-%m-%d %H:%M").replace(tzinfo=None)
+    # 时长：给了 --duration-min 就用固定值（配速反推），否则按配速推
+    if getattr(args, "duration_min", 0) > 0:
+        duration = int(getattr(args, "duration_min") * 60.0)
+        pace = (duration / 60.0) / (distance_m / 1000.0)
+    else:
+        pace = args.pace or config.min_pace
+        duration = int(distance_m / 1000.0 * pace * 60.0)
+    start_hour = getattr(args, "start_time", "07:00")
+    start_time = datetime.datetime.strptime(args.date + " " + start_hour, "%Y-%m-%d %H:%M").replace(tzinfo=None)
     start_ms = int(start_time.timestamp() * 1000)
 
     # 平滑轨迹 → TCX 点位（带步频/速度）。generate_smooth_track 按 km 生成
@@ -484,21 +599,40 @@ def _fmt_dur(total_time: int) -> str:
 
 
 def run_records(args) -> int:
-    """记录列表（供挑 --ref 用）。"""
-    from src.submit import records
+    """记录列表（供挑 --ref 用）：全字段 + 每条是否会被 auto 参考选中 + 怎么用来生成。"""
+    from src.submit import reference as ref
     client, _ = _make_observe_client(args.login, args.password)
     if client is None:
         return 1
-    rows = records.fetch_records(client, log=print)
+    rows = ref.fetch_record_list(client, log=print)
     if not rows:
         print("（记录列表为空或接口不可用）")
         return 0
-    print("%-16s %8s %8s %6s %6s %4s  rrid" % ("时间", "距离m", "时长", "配速", "步频", "达标"))
+    print("%-16s %8s %8s %6s %8s %4s %4s rrid" % (
+        "时间", "距离m", "时长", "配速", "步频spm", "达标", "参考", ""))
+    auto_used = []
     for r in rows:
         t = _fmt_hms(r.start_time)[5:] if r.start_time else "-"
-        print("%-16s %8.0f %8s %6s %6d %4s  %d" % (
-            t, r.total_dis, _fmt_dur(r.total_time), _fmt_pace(r.total_dis, r.total_time),
-            r.avg_step_freq, "是" if r.complete else "否", r.rrid))
+        pace = "%d:%02d" % (r.pace_min_per_km // 60, int(r.pace_min_per_km % 60 * 60) % 60) \
+            if r.pace_min_per_km else "-"
+        plausible = ref.is_human_plausible(r)
+        picked = r.is_qualified and plausible
+        if picked:
+            auto_used.append(r.rrid)
+        refmark = "√" if picked else ("×" if r.is_qualified else "-")
+        print("%-16s %8.0f %8s %6s %8d %4s %4s  %d" % (
+            t, r.total_dis, _fmt_dur(r.total_time), pace,
+            r.avg_step_freq, "是" if r.complete else "否", refmark, r.rrid))
+    print("-" * 60)
+    # 怎么用来生成：解释 auto 会选谁
+    if auto_used:
+        print("auto 参考会选中 rrid=%s（达标且真人合理区间）→ 用其平均步频当锚点。"
+              % auto_used[:5])
+        print("  · 步频锚点 → CadenceGenerator 逐点步频向其均值回归（像真人形态）")
+        print("  · 配速/步幅 一并作参考，10s 分桶对齐")
+    else:
+        print("auto 参考无可选（达标记录均超合理区间或未达标）→ 本次回退纯模型。")
+        print("要参考就 --ref <rrid> 手动挑真实跑的；不想参考 --ref none。")
     print("提示: 记录不可用时 --ref 自动参考会回退纯模型，不会报错。")
     return 0
 
@@ -614,6 +748,10 @@ def main():
     daily_parser.add_argument('--no-pace-fluctuation', action='store_true', help='不应用配速波动')
     daily_parser.add_argument('--format', choices=['tcx', 'fit'], help='输出文件格式 (默认: fit，Keep 导入请用 fit)')
     daily_parser.add_argument('--zip', action='store_true', help='将生成的文件打包成ZIP压缩包')
+    daily_parser.add_argument('--report', action='store_true',
+                             help='生成后出本地完整 HTML 报告（总信息+阶段配速+步频，可直接对照官方，不用上传）')
+    daily_parser.add_argument('--open-report', dest='open_report', action='store_true',
+                             help='配合 --report：生成后自动弹浏览器打开报告')
     daily_parser.add_argument('--track', help='指定轨迹ID')
     daily_parser.add_argument('--template', help='指定预设模板')
 
@@ -636,6 +774,10 @@ def main():
     total_parser.add_argument('--no-pace-fluctuation', action='store_true', help='不应用配速波动')
     total_parser.add_argument('--format', choices=['tcx', 'fit'], help='输出文件格式 (默认: fit，Keep 导入请用 fit)')
     total_parser.add_argument('--zip', action='store_true', help='将生成的文件打包成ZIP压缩包')
+    total_parser.add_argument('--report', action='store_true',
+                             help='生成后出本地完整 HTML 报告（总信息+阶段配速+步频，可直接对照官方，不用上传）')
+    total_parser.add_argument('--open-report', dest='open_report', action='store_true',
+                             help='配合 --report：生成后自动弹浏览器打开报告')
     total_parser.add_argument('--track', help='指定轨迹ID')
     total_parser.add_argument('--template', help='指定预设模板')
 
@@ -644,6 +786,8 @@ def main():
     single_parser.add_argument('--date', required=True, help='日期 (YYYY-MM-DD)')
     single_parser.add_argument('--distance', type=float, required=True, help='距离（公里）')
     single_parser.add_argument('--pace', type=float, help='配速（分钟/公里），如果不指定则随机生成')
+    single_parser.add_argument('--duration-min', type=float, default=0,
+                               help='固定跑步时长（分钟）；给了则结束时间=开始+时长，配速自动反推，不用手填配速')
     single_parser.add_argument('--start-time', default='07:00', help='开始时间 (HH:MM) (默认: 07:00)')
     single_parser.add_argument('--output-dir', default='output', help='输出目录 (默认: output)')
     single_parser.add_argument('--no-track', action='store_true', help='不生成轨迹点')
@@ -651,6 +795,10 @@ def main():
     single_parser.add_argument('--no-pace-fluctuation', action='store_true', help='不应用配速波动')
     single_parser.add_argument('--format', choices=['tcx', 'fit'], help='输出文件格式 (默认: fit，Keep 导入请用 fit)')
     single_parser.add_argument('--zip', action='store_true', help='将生成的文件打包成ZIP压缩包')
+    single_parser.add_argument('--report', action='store_true',
+                              help='生成后出本地完整 HTML 报告（总信息+阶段配速+步频，可直接对照官方，不用上传）')
+    single_parser.add_argument('--open-report', dest='open_report', action='store_true',
+                              help='配合 --report：生成后自动弹浏览器打开报告')
     single_parser.add_argument('--track', help='指定轨迹ID')
     single_parser.add_argument('--template', help='指定预设模板')
 
@@ -666,13 +814,22 @@ def main():
     brush_parser.add_argument('--date', required=True, help='日期 (YYYY-MM-DD)')
     brush_parser.add_argument('--distance', type=float, required=True, help='距离（公里）')
     brush_parser.add_argument('--pace', type=float, help='配速（分钟/公里）')
+    brush_parser.add_argument('--duration-min', type=float, default=0,
+                              help='固定跑步时长（分钟）；给了则结束=开始+时长，配速自动反推，不用填 --pace')
+    brush_parser.add_argument('--start-time', default='07:00',
+                              help='开始时间 (HH:MM)，默认 07:00；结束时间自动 = 开始 + 时长')
     brush_parser.add_argument('--uid', required=True, help='目标账号手机号（设备指纹按此隔离）')
     brush_parser.add_argument('--track', help='指定轨迹ID')
     brush_parser.add_argument('--template', help='指定预设模板')
     brush_parser.add_argument('--submit', dest='do_submit', action='store_true',
                               help='真正提交到平台（高风险，默认关；开启前请确认账号与合规）')
+    brush_parser.add_argument('--review', dest='do_review', action='store_true',
+                              help='看完数据再提交：先出报告+自检+数据校验，打印「Y 提交 / N 取消」，确认才发写请求')
     brush_parser.add_argument('--weight', type=float, default=68.0, help='体重（kg），用于卡路里/功率')
-    brush_parser.add_argument('--address', default='', help='提交 body 的 address 字段（城市名）')
+    # 城市名默认「冰岛」做异地风控锚点（Neko 口径：异地城市 + 锚点定位降异常概率）；
+    # 实际提交建议覆盖为你学校所在城市（--address 广州 等）。
+    brush_parser.add_argument('--address', default='冰岛',
+                              help='提交 body 的 address 字段（城市名，默认「冰岛」异地锚点）')
     brush_parser.add_argument('--login', dest='login_phone', help='登录手机号（配合 --password 拉在线门）')
     brush_parser.add_argument('--password', help='登录密码（与 --login 配对）')
     brush_parser.add_argument('--ref', default='auto',
@@ -680,6 +837,9 @@ def main():
                                    'none=不参考(纯模型), 或 rrid 列表(逗号分隔)手动选')
     brush_parser.add_argument('--ref-count', type=int, default=3,
                               help='auto/手动模式下取几条参考记录（默认 3）')
+    brush_parser.add_argument('--device-preset', dest='device_preset', default='android_redmi',
+                              choices=['android_redmi','ios_iphone15','ios_iphone14','android_xiaomi13','android_oppo'],
+                              help='设备外壳预设（默认 android_redmi；device_id 仍按账号恒定）')
 
     # 只读观察命令（对齐 Neko）：records / record-info / semester / cheat / rank
     obs_parser = subparsers.add_parser('records', help='拉取跑步记录列表（只读，供挑 --ref）')

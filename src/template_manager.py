@@ -185,6 +185,9 @@ class TemplateManager:
             "calories_per_km": config_dict.calories_per_km,
             "start_date": config_dict.start_date,
             "end_date": config_dict.end_date,
+            "fixed_duration_min": getattr(config_dict, "fixed_duration_min", 0.0),
+            "create_report": getattr(config_dict, "create_report", False),
+            "open_report": getattr(config_dict, "open_report", False),
         }
 
         # 应用模板

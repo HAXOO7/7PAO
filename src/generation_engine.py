@@ -278,6 +278,11 @@ class GenerationEngine:
         distance_km = plan.distance_km
         pace = generate_pace(config.min_pace, config.max_pace)
         duration = calculate_duration(distance_km, pace)
+        # 固定时长优先：给了 --duration-min 就用 距离/时长 反推配速与时长，
+        # 结束时间 = 开始时间 + duration（用户只设开始时间 + 跑多久）。
+        if config.fixed_duration_min > 0:
+            duration = config.fixed_duration_min * 60.0
+            pace = (duration / 60.0) / max(distance_km, 1e-6)  # min/km
         start_time = generate_start_time(
             plan.date,
             (config.start_time_min, config.start_time_max),
@@ -336,6 +341,16 @@ class GenerationEngine:
             with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
                 zf.write(filepath, os.path.basename(filepath))
             logger.info("ZIP已生成: %s", zip_path)
+        # 可选本地完整 HTML 报告（总信息+阶段配速+步频，生成后直接看，不用上传）
+        report_path = ""
+        if config.create_report:
+            from src.report import build_report_file
+            report_path = build_report_file(
+                export_data, os.path.dirname(filepath) or ".",
+                open_browser=config.open_report,
+                distance_km=distance_km, calories=calories,
+            )
+            logger.info("报告已生成: %s", report_path)
         return GenerationResult(
             filepath=filepath,
             date=plan.date,
@@ -344,4 +359,5 @@ class GenerationEngine:
             duration_seconds=duration,
             calories=calories,
             zip_path=zip_path,
+            report_path=report_path,
         )

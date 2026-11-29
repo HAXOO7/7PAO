@@ -151,6 +151,7 @@ class GenerationResult:
     duration_seconds: float
     calories: int
     zip_path: str = ""
+    report_path: str = ""
 
 
 @dataclass(frozen=True)
@@ -246,6 +247,12 @@ class GenerationConfig:
     calories_per_km: float = 60.0
     start_date: Optional[datetime.date] = None
     end_date: Optional[datetime.date] = None
+    # 固定跑步时长（分钟）；>0 时时长以此为准（结束时间=开始+该时长），
+    # 配速由 距离/时长 反推；=0（默认）则按 min/max 配速随机推时长。
+    fixed_duration_min: float = 0.0
+    # 生成本地完整 HTML 报告（总信息+阶段配速+步频，可直接对照官方）
+    create_report: bool = False
+    open_report: bool = False
 
     _VALID_OUTPUT_FORMATS = ("tcx", "fit")
 
