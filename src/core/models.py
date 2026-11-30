@@ -253,6 +253,14 @@ class GenerationConfig:
     # 生成本地完整 HTML 报告（总信息+阶段配速+步频，可直接对照官方）
     create_report: bool = False
     open_report: bool = False
+    # 设备外壳预设（android_redmi 默认；提交时用，生成不影响数据）
+    device_preset: str = "android_redmi"
+    # 城市（提交 body 的 address 异地锚点，默认「冰岛」）
+    city: str = "冰岛"
+    # 参考记录 rrid（手动挑真实跑的；空=自动选达标）
+    ref_rrid: str = ""
+    # 生成后直接走 review 提交流程（看完 Y 确认才传，默认关）
+    direct_submit: bool = False
 
     _VALID_OUTPUT_FORMATS = ("tcx", "fit")
 

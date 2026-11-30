@@ -857,3 +857,79 @@ button { font-family: inherit; }
 .obs-logline.err  { color: var(--danger); }
 .obs-logline.warn { color: #D9A441; }
 .obs-logline.plain{ color: var(--text-2); }
+
+/* ============================================================
+   GUI 直连增强：完整报告模态框 / 单文件表单新字段
+   ============================================================ */
+
+/* 报告模态框（比默认 420px 宽，iframe 内嵌完整报告） */
+.report-modal-content {
+    max-width: 760px;
+    width: 92%;
+    padding: 16px 18px 18px;
+}
+.report-modal-content h3 {
+    font-size: 13px;
+    font-weight: 700;
+    margin: 0 0 10px;
+    color: var(--text);
+}
+.report-frame {
+    width: 100%;
+    height: 62vh;
+    min-height: 380px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #fff;
+    overflow: auto;
+}
+.report-frame:empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-2, rgba(255,255,255,.03));
+    color: var(--text-3);
+    font-size: 12px;
+    font-family: var(--mono);
+}
+
+/* 单文件表单：时长/设备/城市/参考 输入区 */
+.single-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    align-items: center;
+    margin: 2px 0 8px;
+}
+.flag-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-2, var(--text-3));
+    cursor: pointer;
+    user-select: none;
+}
+.flag-item input[type="checkbox"] {
+    accent-color: var(--accent, #4c8dff);
+    width: 14px;
+    height: 14px;
+    margin: 0;
+}
+.form-group input[type="number"],
+.form-group input[type="text"] {
+    font-family: var(--mono);
+}
+
+/* 直接上传按钮禁用态与主按钮一致（保持可辨识） */
+#direct-submit-btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+#direct-submit-btn:not(:disabled) {
+    animation: dsub-pulse 2.4s ease-in-out infinite;
+}
+@keyframes dsub-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(76,141,255,0); }
+    50%      { box-shadow: 0 0 0 4px rgba(76,141,255,.25); }
+}

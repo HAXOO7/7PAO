@@ -1,6 +1,7 @@
 // 校园跑步数据生成器 - Web前端
 
 let currentJobId = null;
+let lastGenResult = null;  // 最近一次生成结果（直接上传复用参数）
 
 // 支持的输出格式白名单（与后端 models.py 校验保持一致）
 const OUTPUT_FORMATS = ['fit', 'tcx'];
@@ -890,6 +891,12 @@ function collectSingleFormData() {
         apply_correction: !(document.getElementById('single-no-correction')?.checked ?? false),
         enable_pace_fluctuation: !(document.getElementById('single-no-fluctuation')?.checked ?? false),
         output_format: getSelectedFormat(),
+        duration_min: (function(){ var v = document.getElementById('single-duration-min'); return v && v.value ? parseFloat(v.value) : undefined; })(),
+        device_preset: document.getElementById('single-device-preset').value,
+        city: document.getElementById('single-city').value || '冰岛',
+        ref_rrid: (document.getElementById('single-ref').value || '').trim() || undefined,
+        create_report: document.getElementById('single-open-report').checked,
+        direct_submit: document.getElementById('single-direct-submit').checked,
     };
 }
 
@@ -960,6 +967,9 @@ function showResults(result) {
     const section = document.getElementById('results-section');
     const tbody = document.getElementById('results-body');
     const downloadBtn = document.getElementById('download-btn');
+    const reportBtn = document.getElementById('report-btn');
+    const submitBtn = document.getElementById('direct-submit-btn');
+    lastGenResult = result;  // 直接上传时复用最近一次生成参数
 
     tbody.innerHTML = result.files.map(f => `
         <tr>
@@ -974,6 +984,17 @@ function showResults(result) {
     section.classList.add('show');
     downloadBtn.disabled = false;
 
+    // 完整报告：生成了 HTML 报告才点亮「查看完整报告」（GUI 内嵌，不用下载找浏览器）
+    if (reportBtn) {
+        reportBtn.disabled = !(result.report_html || (result.report_path || ''));
+        reportBtn.onclick = () => openReportModal(result);
+    }
+    // 直接上传：任何生成完成都可发起（fail-closed，Y 确认才真传）
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.onclick = () => directUpload();
+    }
+
     // 新一轮结果从顶部展示，并将结果块平滑带入视野 (#49)
     const scrollBox = section.querySelector('.results-scroll');
     if (scrollBox) scrollBox.scrollTop = 0;
@@ -984,7 +1005,97 @@ function showResults(result) {
 function formatDuration(seconds) {
     const mins = Math.floor(seconds / 60);
     const secs = Math.round(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+    return `${mins}分${secs}秒`;
+}
+
+// 在 GUI 内打开完整报告（模态框 iframe，可看总信息+阶段配速+逐点曲线，对照官方）
+async function openReportModal(result) {
+    const modal = document.getElementById('report-modal');
+    const frame = document.getElementById('report-frame');
+    if (!modal || !frame) return;
+
+    frame.textContent = '加载报告中...';
+    modal.hidden = false;
+    modal.style.display = 'flex';
+
+    let html = result && result.report_html;
+    if (!html && result && result.job_id) {
+        try {
+            const r = await fetch(`/api/report/${encodeURIComponent(result.job_id)}`);
+            const j = await r.json();
+            html = j.html || '';
+        } catch (e) {
+            html = '';
+        }
+    }
+    if (!html) {
+        frame.innerHTML = '<div style="padding:24px;text-align:center;color:#888;">本次生成未出报告（勾选「生成后弹出完整报告」或 CLI --report 后可点进看）</div>';
+        return;
+    }
+    frame.innerHTML = '';
+    const ifr = document.createElement('iframe');
+    ifr.className = 'report-iframe';
+    ifr.srcdoc = html;
+    ifr.style.width = '100%';
+    ifr.style.height = '100%';
+    ifr.style.border = 'none';
+    frame.appendChild(ifr);
+}
+
+// 直接上传：登录→参考记录（手动 rrid 优先/空=自动达标）→生成同口径点位→
+// 自检+数据合理性校验→Y 确认才真提交（fail-closed，数据不符拒传）
+async function directUpload() {
+    if (!lastGenResult) {
+        showMessage('请先生成一条数据', 'error');
+        return;
+    }
+    const phone = prompt('账号手机号：', '');
+    if (!phone) return;
+    const password = prompt('账号密码：', '');
+    if (!password) return;
+
+    const preset = (document.getElementById('single-device-preset') || {}).value || 'android_redmi';
+    const refEl = document.getElementById('single-ref');
+    const cityEl = document.getElementById('single-city');
+    const durEl = document.getElementById('single-duration-min');
+
+    const ok = confirm('直接上传将真实落到该账号（运动世界校园）\n数据不符会拒传（fail-closed）\n确认上传？');
+    if (!ok) return;
+
+    showMessage('上传中（登录→校验→提交）...', 'loading');
+    try {
+        const body = {
+            phone, password,
+            track_id: (document.getElementById('track-select') || {}).value || 'campus_default',
+            date: lastGenResult.files && lastGenResult.files[0] ? lastGenResult.files[0].date : '',
+            distance: lastGenResult.files && lastGenResult.files[0] ? lastGenResult.files[0].distance_km : 0,
+            duration_min: durEl && durEl.value ? parseFloat(durEl.value) : undefined,
+            start_time: (document.getElementById('single-start-time') || {}).value || '07:00',
+            device_preset: preset,
+            ref_rrid: (refEl && refEl.value || '').trim(),
+            city: (cityEl && cityEl.value || '冰岛').trim(),
+            confirm: true
+        };
+        const r = await fetch('/api/submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const j = await r.json();
+        if (!r.ok) {
+            showMessage('上传失败: ' + (j.error || r.status), 'error');
+            return;
+        }
+        if (j.ok) {
+            showMessage('上传成功: ' + (j.message || ''), 'success');
+        } else if (j.dry_run) {
+            showMessage('dry-run（未提交）: ' + (j.message || ''), 'loading');
+        } else {
+            showMessage('已拦截: ' + (j.blocked_reason || j.message || ''), 'error');
+        }
+    } catch (e) {
+        showMessage('上传请求异常: ' + e.message, 'error');
+    }
 }
 
 // 下载文件

@@ -328,12 +328,38 @@
                                         <option value="tcx">TCX (Keep 无步幅)</option>
                                     </select>
                                 </div>
+                                <div class="form-group">
+                                    <label for="single-duration-min">时长 (min，留空按配速)</label>
+                                    <input type="number" id="single-duration-min" step="1" min="1" placeholder="留空按配速反推">
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-device-preset">设备外壳</label>
+                                    <select id="single-device-preset">
+                                        <option value="android_redmi" selected>Android · 红米 (稳定)</option>
+                                        <option value="ios_iphone15">iOS · iPhone 15</option>
+                                        <option value="ios_iphone14">iOS · iPhone 14</option>
+                                        <option value="android_xiaomi13">Android · 小米13</option>
+                                        <option value="android_oppo">Android · OPPO</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-city">城市 (异地锚点)</label>
+                                    <input type="text" id="single-city" value="冰岛" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-ref">参考记录 rrid (留空=自动达标)</label>
+                                    <input type="text" id="single-ref" placeholder="rrid 或留空自动" autocomplete="off">
+                                </div>
                                 <div class="form-group full-width">
                                     <label for="single-output-dir">输出目录</label>
                                     <input type="text" id="single-output-dir" value="output">
                                 </div>
                             </div>
                             <div class="run-bar">
+                                <div class="form-group full-width single-flags">
+                                    <label class="flag-item"><input type="checkbox" id="single-open-report"> 生成后弹出完整报告（可点进看总+阶段+逐点）</label>
+                                    <label class="flag-item"><input type="checkbox" id="single-direct-submit"> 直接上传（看完数据 Y 确认才传，默认关）</label>
+                                </div>
                                 <button type="submit" class="btn btn-primary">开始生成</button>
                                 <button type="button" id="single-export-btn" class="btn btn-secondary">导出模板</button>
                             </div>
@@ -429,6 +455,8 @@
                             <span class="group-label" style="margin:0;"><span class="step-no">03</span>生成结果 OUTPUT</span>
                             <span class="mono-tag">FIT / TCX EXPORT</span>
                             <button id="download-btn" class="btn btn-primary btn-sm" disabled>下载文件</button>
+                            <button id="report-btn" class="btn btn-secondary btn-sm" disabled>查看完整报告</button>
+                            <button id="direct-submit-btn" class="btn btn-primary btn-sm" disabled>直接上传</button>
                         </div>
                         <div class="results-scroll" tabindex="0" role="region" aria-label="生成结果表格">
                             <table class="results-table">
@@ -456,6 +484,15 @@
             <span class="st-item">GCJ-02</span>
             <span class="st-item">FIT / TCX</span>
             <span class="st-item" style="margin-left:auto;">CAMPUS RUNNING DATA GENERATOR</span>
+        </div>
+    </div>
+
+    <!-- 报告查看器：GUI 内嵌完整报告（总+阶段+逐点曲线），不用下载找浏览器 -->
+    <div id="report-modal" class="modal" hidden>
+        <div class="modal-content report-modal-content">
+            <button type="button" class="modal-close" id="report-close">&times;</button>
+            <h3>完整报告（对照官方）</h3>
+            <div id="report-frame" class="report-frame"></div>
         </div>
     </div>
 

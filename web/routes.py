@@ -161,6 +161,9 @@ def create_app() -> Flask:
     app.add_url_rule("/api/observe/rank", "obs_rank", obs_rank, methods=["GET"])
     app.add_url_rule("/api/observe/cheat", "obs_cheat", obs_cheat, methods=["GET"])
     app.add_url_rule("/api/observe/log", "obs_log", obs_log, methods=["GET"])
+    # GUI 直连：报告内嵌 + 直接上传（fail-closed，数据不符拒传）
+    app.add_url_rule("/api/report/<job_id>", "get_report", get_report, methods=["GET"])
+    app.add_url_rule("/api/submit", "direct_submit", direct_submit, methods=["POST"])
 
     _install_security(app)
 
@@ -513,6 +516,11 @@ def _parse_generate_request(data: dict) -> GenerationConfig:
         "enable_pace_fluctuation": data.get("enable_pace_fluctuation", True),
         "enable_cadence": data.get("enable_cadence", True),
         "output_format": data.get("output_format", "fit"),
+        "create_report": data.get("create_report", False),
+        "device_preset": data.get("device_preset") or "android_redmi",
+        "city": (data.get("city") or "冰岛").strip() or "冰岛",
+        "ref_rrid": (data.get("ref_rrid") or "").strip(),
+        "direct_submit": bool(data.get("direct_submit", False)),
     }
     if "track_id" in data:
         overrides["track_id"] = data["track_id"]
@@ -616,6 +624,16 @@ def generate_single():
         date = datetime.datetime.strptime(data["date"], "%Y-%m-%d").date()
         distance = float(data["distance"])
 
+        # GUI「跑多久」手输：只设开始时间+时长，配速反推（时长/距离*60），锁配速
+        _dur_min = data.get("duration_min")
+        if _dur_min:
+            _dur_min = float(_dur_min)
+            if _dur_min > 0 and distance > 0:
+                _pace = round(_dur_min / distance, 2)
+                config.min_pace = _pace
+                config.max_pace = _pace
+                config.enable_pace_fluctuation = False
+
         from src.generation_engine import GenerationEngine
 
         engine = GenerationEngine(_config_manager)
@@ -629,12 +647,15 @@ def generate_single():
         )
         _generation_jobs[job_id] = [result]
 
+        _report_html = _read_report(getattr(result, "report_path", "") or "")
         return jsonify({
             "job_id": job_id,
             "status": "complete",
             "total_files": 1,
             "files": [_result_to_dict(result)],
             "download_url": f"/api/download/{job_id}",
+            "report_html": _report_html,
+            "report_path": getattr(result, "report_path", "") or "",
         })
     except Exception as e:
         logger.error("生成失败: %s", e, exc_info=True)
@@ -784,6 +805,129 @@ def download_files(job_id):
         return response
 
     return send_file(zip_path, as_attachment=True)
+
+
+def _read_report(path: str) -> str:
+    """读报告 HTML；不存在/读失败返回空串（GUI 侧不显示报告按钮）。"""
+    if not path:
+        return ""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read()
+    except Exception:  # noqa: BLE001
+        logger.warning("报告读取失败: %s", path)
+        return ""
+
+
+def get_report(job_id: str):
+    """GET /api/report/<job_id>：回该 job 的完整报告 HTML（GUI 内嵌 iframe 展示）。"""
+    results = _generation_jobs.get(job_id) or []
+    html, p = "", ""
+    for r in results:
+        p = getattr(r, "report_path", "") or ""
+        html = _read_report(p)
+        if html:
+            break
+    return jsonify({"html": html, "report_path": p if html else ""})
+
+
+def direct_submit():
+    """POST /api/submit：GUI「直接上传」——登录→参考记录（手动 rrid 优先/自动达标）
+    →生成同口径点位→自检+数据合理性校验→confirm=True 才真提交（fail-closed，
+    数据不符拒传）；依赖/接口不可用安全降级 502，绝不发残缺写请求。"""
+    import datetime as _dt
+    import types
+
+    data = request.get_json() or {}
+    phone = (data.get("phone") or "").strip()
+    password = data.get("password") or ""
+    if not phone or not password:
+        return jsonify({"error": "缺少账号/密码"}), 400
+    try:
+        from src.submit import platform_login, reference, SubmitFlow
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"error": "submit 依赖缺失: %s" % e}), 502
+
+    try:
+        dev_preset = data.get("device_preset") or "android_redmi"
+        uid = (data.get("uid") or "").strip()
+
+        flow0 = SubmitFlow(uid=uid or phone, allow_submit=False, preset=dev_preset)
+        client = flow0.client
+        try:
+            sess = platform_login(client, phone, password, log=logger.info)
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"error": "登录失败（接口不可用）: %s" % e}), 502
+        client.with_credentials(uid=sess["uid"], token=sess["token"],
+                               unid=sess.get("unid"))
+
+        # 参考记录：手动 rrid 优先，空则自动（达标）；不可用回退纯模型
+        ref_rrid = (data.get("ref_rrid") or "").strip()
+        anchor_spm = None
+        try:
+            if ref_rrid:
+                anchor = reference.manual_reference(client, [int(ref_rrid)], log=logger.info)
+            else:
+                anchor = reference.auto_reference(client, log=logger.info)
+            anchor_spm = getattr(anchor, "avg_step_freq", None) if getattr(anchor, "active", False) else None
+        except Exception:  # noqa: BLE001
+            anchor_spm = None
+
+        # 生成点位（与 GUI 表单同口径）
+        date_s = data.get("date") or ""
+        distance = float(data.get("distance") or 0)
+        if not date_s or distance <= 0:
+            return jsonify({"error": "缺少日期/距离"}), 400
+        args = types.SimpleNamespace(
+            date=date_s, distance=distance,
+            track=data.get("track_id") or "campus_default",
+            pace=data.get("pace"),
+            duration_min=float(data.get("duration_min") or 0),
+            start_time=data.get("start_time") or "07:00",
+            template=data.get("template_id"),
+        )
+        config = _parse_generate_request({
+            "output_dir": "output", "include_track": True,
+            "apply_correction": False, "enable_pace_fluctuation": True,
+            "track_id": args.track,
+            "device_preset": dev_preset,
+            "city": data.get("city") or "冰岛",
+        })
+        if args.duration_min > 0:
+            _pace = round(args.duration_min / distance, 2)
+            config.min_pace = _pace
+            config.max_pace = _pace
+            config.enable_pace_fluctuation = False
+
+        from main import _build_track_for_check
+        from src.generation_engine import GenerationEngine
+
+        engine = GenerationEngine(_config_manager)
+        date_obj = _dt.datetime.strptime(args.date, "%Y-%m-%d").date()
+        build = _build_track_for_check(args, engine, _template_manager, config,
+                                       date_obj, cadence_anchor_spm=anchor_spm)
+        if build is None:
+            return jsonify({"error": "轨迹生成失败"}), 500
+        points, total_dist, total_time, total_steps, start_ms, sb, tb, _tcx = build
+
+        flow = SubmitFlow(uid=uid or phone, allow_submit=bool(data.get("confirm", False)),
+                          preset=dev_preset)
+        flow.client.with_credentials(uid=sess["uid"], token=sess["token"],
+                                     unid=sess.get("unid"))
+        res = flow.run(points, total_time, total_dist, total_steps,
+                       start_ms, start_ms + total_time * 1000,
+                       checkpoints=[], expected_interval_sec=5.0,
+                       pace_range=(4.0, 10.0), step_range=(60, 250),
+                       speed_buckets=sb, step_buckets=tb)
+        return jsonify({
+            "ok": res.ok,
+            "dry_run": res.dry_run,
+            "message": res.message,
+            "blocked_reason": res.blocked_reason,
+        })
+    except Exception as e:  # noqa: BLE001
+        logger.error("direct_submit 失败: %s", e, exc_info=True)
+        return jsonify({"error": str(e)}), 500
 
 
 def _result_to_dict(result: GenerationResult) -> dict:
