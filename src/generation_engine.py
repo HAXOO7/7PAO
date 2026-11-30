@@ -229,6 +229,7 @@ class GenerationEngine:
             smooth_factor=config.smooth_factor,
             enable_pace_fluctuation=config.enable_pace_fluctuation,
             enable_cadence=config.enable_cadence,
+            altitude_range=getattr(config, "altitude_range", None),
         )
 
         for plan in plans:

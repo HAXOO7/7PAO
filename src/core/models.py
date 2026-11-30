@@ -235,6 +235,8 @@ class GenerationConfig:
     apply_correction: bool = True
     enable_pace_fluctuation: bool = True
     enable_cadence: bool = True
+    # 海拔覆盖区间（Neko 风格 manual_altitude_range，如 (90, 110)）；None=默认缓坡曲线
+    altitude_range: tuple = None
     output_format: str = "fit"
     create_zip: bool = False
     points_per_km: int = 50

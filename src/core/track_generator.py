@@ -45,6 +45,8 @@ class TrackGenerator:
         enable_pace_fluctuation: bool = True,
         enable_cadence: bool = True,
         cadence_anchor_spm: Optional[int] = None,
+        altitude_base: Optional[float] = None,
+        altitude_range: Optional[tuple] = None,
     ) -> None:
         """初始化轨迹生成器。
 
@@ -62,6 +64,8 @@ class TrackGenerator:
         self.base_analysis: TrackAnalysis = track_analysis
         self.analyzer: TrackAnalyzer = analyzer
         self.center: GeoPoint = track_analysis.center
+        self.altitude_base: Optional[float] = altitude_base
+        self.altitude_range: Optional[tuple] = altitude_range
         self.base_distance: float = track_analysis.total_distance_meters
         self.is_clockwise: bool = track_analysis.is_clockwise
         self.max_deviation: float = max_deviation
@@ -457,19 +461,31 @@ class TrackGenerator:
         trackpoints: List[TrackpointData] = []
         current_time = start_time
 
+        # 海拔参数（预计算一次，循环内逐点采样）
+        n_pts = len(track_points)
+        _base_alt = self.altitude_base if self.altitude_base is not None else 100.0
+        if self.altitude_range is not None:
+            alt_lo, alt_hi = float(self.altitude_range[0]), float(self.altitude_range[1])
+            alt_amp = (alt_hi - alt_lo) / 2.0
+            alt_mid = (alt_lo + alt_hi) / 2.0
+        else:
+            alt_lo, alt_hi = _base_alt - 8.0, _base_alt + 8.0
+            alt_amp, alt_mid = 8.0, _base_alt
+        alt_offset = random.random() * 3.14159
         for i, point in enumerate(track_points):
             # 使用本地时间格式
             point_time_str = current_time.strftime("%Y-%m-%dT%H:%M:%S")
 
-            # 计算海拔（模拟值，基于到中心的距离）
-            distance_to_center = self.analyzer.calculate_distance(
-                self.center, point
+            # 计算海拔（缓坡曲线：主正弦+次正弦+噪声，限制在 [alt_lo,alt_hi]，
+            # 使 海拔 有起伏、爬升 > 0；支持 Neko 风格 manual_altitude_range 覆盖）
+            import math
+            progress = i / max(n_pts - 1, 1)
+            raw_alt = alt_mid + alt_amp * (
+                math.sin(progress * math.pi * 2.5 + alt_offset)
+                + 0.3 * math.sin(progress * math.pi * 7.0 + alt_offset * 1.7)
+                + random.gauss(0, 0.05)
             )
-            altitude = (
-                100
-                + (distance_to_center - self.base_analysis.approximate_radius_meters)
-                * 0.1
-            )
+            altitude = round(max(alt_lo, min(alt_hi, raw_alt)), 1)
 
             # 计算累计距离
             if i == 0:

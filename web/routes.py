@@ -521,6 +521,7 @@ def _parse_generate_request(data: dict) -> GenerationConfig:
         "device_preset": data.get("device_preset") or "android_redmi",
         "device_custom": (data.get("device_custom") or "").strip(),
         "city": (data.get("city") or "冰岛").strip() or "冰岛",
+        "altitude_range": _parse_altitude_range(data.get("altitude_min"), data.get("altitude_max")),
         "ref_rrid": (data.get("ref_rrid") or "").strip(),
         "direct_submit": bool(data.get("direct_submit", False)),
     }
@@ -811,6 +812,18 @@ def download_files(job_id):
         return response
 
     return send_file(zip_path, as_attachment=True)
+
+
+def _parse_altitude_range(am, ax):
+    """把 GUI 的海拔 min/max 解析成 (lo, hi) 元组；任一缺失 → None（用默认缓坡）。"""
+    try:
+        lo = float(am) if am is not None else None
+        hi = float(ax) if ax is not None else None
+        if lo is not None and hi is not None and hi > lo:
+            return (lo, hi)
+        return None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _read_report(path: str) -> str:

@@ -73,6 +73,60 @@ def compute_report(data: ExportData, distance_km: float = None,
     speed_bottom = round(min(valid_speeds), 2) if valid_speeds else 0.0
     speed_top = round(max(valid_speeds), 2) if valid_speeds else 0.0
 
+    # ── 官方「分段数据」：每 1 公里一行（配速/海拔/步频），外加 分段配速区间 + 分段爬升 ──
+    # 对齐运动世界官方记录页口径（见用户截图：分段 | 配速 | 海拔 | 步频，每行 1km）。
+    # 用逐点累计距离切公里边界；配速=60/该km平均速度，海拔=该km均值，步频=该km总步频。
+    per_km: List[dict] = []
+    n = len(tps)
+    if n and km > 0:
+        full_km = int(km)
+        paces = []
+        for kidx in range(full_km + 1):
+            lo_m = kidx * 1000
+            hi_m = (kidx + 1) * 1000
+            seg_idx = [i for i in range(n)
+                       if (tps[i].distance_meters or 0) >= lo_m and (tps[i].distance_meters or 0) < hi_m]
+            if not seg_idx:
+                seg_idx = [i for i in range(n) if (tps[i].distance_meters or 0) == lo_m]
+            if not seg_idx:
+                continue
+            seg_spd = [tps[i].speed or 0 for i in seg_idx]
+            seg_alt = [tps[i].altitude or 0 for i in seg_idx]
+            seg_cad = [tps[i].run_cadence or 0 for i in seg_idx]
+            v_avg = (sum(seg_spd) / len(seg_spd)) if seg_spd else 0
+            seg_pace = (60.0 / v_avg) if v_avg > 0 else 0.0
+            paces.append(seg_pace)
+            per_km.append({
+                "idx": kidx + 1,
+                "km": kidx + 1,
+                "pace": round(seg_pace, 2),
+                "pace_str": pace_str(seg_pace),
+                "altitude": int(round(sum(seg_alt) / len(seg_alt))) if seg_alt else 0,
+                "cadence": int(round(sum(seg_cad) / len(seg_cad) * 2)) if seg_cad else 0,
+                "speed_bottom": round(min(seg_spd), 2) if seg_spd else 0,
+                "speed_top": round(max(seg_spd), 2) if seg_spd else 0,
+            })
+        p_lo = min(paces) if paces else 0.0
+        p_hi = max(paces) if paces else 0.0
+        pace_range_str = "%s ~ %s /km" % (pace_str(p_lo), pace_str(p_hi))
+        # 分段爬升：每公里累计爬升（与总爬升同口径，分段展示）
+        seg_ascent_list = []
+        for kidx in range(full_km):
+            lo_m = kidx * 1000
+            hi_m = (kidx + 1) * 1000
+            seg_idx = [i for i in range(n)
+                       if (tps[i].distance_meters or 0) >= lo_m and (tps[i].distance_meters or 0) < hi_m]
+            up = 0
+            for a in range(1, len(seg_idx)):
+                a0, a1 = (tps[seg_idx[a-1]].altitude or 0), (tps[seg_idx[a]].altitude or 0)
+                if a1 > a0:
+                    up += int(a1 - a0)
+            seg_ascent_list.append(up)
+        ascent_split = " ".join(str(x) for x in seg_ascent_list)
+    else:
+        pace_range_str = "-"
+        ascent_split = "0"
+
     # 逐点序列（供「点进去看详细」折线图）：时间(s)/速度(m·s⁻¹)/单脚步频(spm)，
     # 均匀下采样到 ≤240 点，避免巨页；保留首尾与整体形态。
     series: List[dict] = []
@@ -85,31 +139,8 @@ def compute_report(data: ExportData, distance_km: float = None,
                 "t": int(total_time * i / max(n, 1)),
                 "speed": round(tps_i.speed or 0.0, 2),
                 "cadence": int(round((tps_i.run_cadence or 0) * 2)),  # 总步频 spm
-            })
-
-    # 阶段配速：每 10s 一桶
-    stages: List[dict] = []
-    n = len(tps)
-    if tps:
-        sec_per_bucket = (total_time / max(n, 1))
-        bucket_count = max(int(total_time // 10), 1)
-        pts_per_bucket = max(n // bucket_count, 1)
-        for bi in range(bucket_count):
-            lo, hi = bi * pts_per_bucket, min((bi + 1) * pts_per_bucket, n)
-            seg = range(lo, hi) if hi > lo else range(0, 0)
-            seg_spd = [(tps[i].speed or 0) for i in seg]
-            seg_cad = [(tps[i].run_cadence or 0) for i in seg]
-            avg_spd = (sum(seg_spd) / len(seg_spd)) if seg_spd else 0
-            avg_cad = (sum(seg_cad) / len(seg_cad)) if seg_cad else 0
-            bucket_pace = (16.6667 / avg_spd) if avg_spd > 0 else 0  # 10s 桶配速 min/km（16.67/speed）
-            stages.append({
-                "idx": bi + 1,
-                "t0": int(bi * 10),
-                "km": round(km * (hi - lo) / max(n, 1), 3),
-                "pace": round(bucket_pace, 2),
-                "pace_str": pace_str(bucket_pace),
-                "cadence": int(round(avg_cad)),
-                "speed": round(avg_spd, 2),
+                "altitude": round(tps_i.altitude or 0.0, 1),
+                "distance_m": int(tps_i.distance_meters or 0),
             })
 
     return {
@@ -128,7 +159,9 @@ def compute_report(data: ExportData, distance_km: float = None,
         "ascent": ascent,
         "speed_bottom": speed_bottom,
         "speed_top": speed_top,
-        "stages": stages,
+        "per_km": per_km,
+        "pace_range_str": pace_range_str,
+        "ascent_split": ascent_split,
         "points": n,
         "series": series,
     }
@@ -159,43 +192,48 @@ def render_terminal(rep: dict, max_stages: int = 60) -> str:
     L.append("速度区间    %.2f ~ %.2f m/s" % (
         rep.get("speed_bottom", 0), rep.get("speed_top", 0)))
     L.append("")
-    stages = rep.get("stages") or []
-    if stages:
+    per_km = rep.get("per_km") or []
+    if per_km:
         L.append("-" * 52)
-        L.append("阶段配速（每 10s 一桶）")
-        L.append("%-4s %-8s %-9s %-9s %-8s" % ("桶", "起始s", "配速/km", "步频spm", "速度m/s"))
-        for s in stages[:max_stages]:
-            L.append("%-4d %-8d %-9s %-9d %-8.2f" % (
-                s["idx"], s["t0"], s["pace_str"], s["cadence"], s["speed"]))
-        if len(stages) > max_stages:
-            L.append("  … 共 %d 桶，仅列前 %d" % (len(stages), max_stages))
+        L.append("分段数据（每 1 公里）")
+        L.append("%-4s %-9s %-8s %-8s" % ("段", "配速/km", "海拔m", "步频spm"))
+        for s in per_km[:max_stages]:
+            L.append("%-4d %-9s %-8d %-8d" % (
+                s["idx"], s["pace_str"], s["altitude"], s["cadence"]))
+        L.append("分段配速区间  %s" % rep.get("pace_range_str", "-"))
+        L.append("分段爬升      %s" % rep.get("ascent_split", "-"))
         L.append("-" * 52)
     L.append("逐点采样    %d 点（HTML 报告含逐点速度/步频曲线）" % rep.get("points", 0))
     return "\n".join(L)
 
 
 def render_html(rep: dict, filepath_hint: str = "") -> str:
-    """渲染暗色主题 HTML 报告。"""
-    def esc(s):
-        return html.escape(str(s))
+    """渲染暗色主题 HTML 报告。外层=总览+官方分段数据(每km)；详细数据=逐点层。"""
+    def esc(x):
+        return html.escape(str(x))
 
-    # 「点进去看详细」：总览卡默认显示；阶段配速表 + 逐点曲线折叠在 <details> 里，
-    # 点「查看详情」才展开。默认收起避免巨页，展开后可逐桶/逐点核对官方字段。
     series = rep.get("series") or []
-    # 逐点速度/步频折线（内联 SVG，无外部依赖；深色主题配色）
     chart_svg = ""
     if len(series) >= 2:
         W, H, PAD = 840, 160, 30
         tmax = series[-1]["t"] or 1
-        spmax = max((s["speed"] for s in series), default=1) or 1
-        cmmax = max((s["cadence"] for s in series), default=1) or 1
+        spmax = max((x["speed"] for x in series), default=1) or 1
+        cmmax = max((x["cadence"] for x in series), default=1) or 1
+        alts = [x.get("altitude", 0) for x in series]
+        altn = min(alts) if alts else 0
+        altd = (max(alts) - altn) if alts else 0
+        altd = altd or 1
         iw, ih = W - 2 * PAD, H - 2 * PAD
         def pt(i, key, vmax):
-            x = PAD + (series[i]["t"] / tmax) * iw
-            y = H - PAD - (series[i][key] / vmax) * ih
-            return "%.1f,%.1f" % (x, y)
+            x0 = PAD + (series[i]["t"] / tmax) * iw
+            y0 = H - PAD - (series[i][key] / vmax) * ih
+            return "%.1f,%.1f" % (x0, y0)
         spd_pts = " ".join(pt(i, "speed", spmax) for i in range(len(series)))
         cad_pts = " ".join(pt(i, "cadence", cmmax) for i in range(len(series)))
+        alt_pts = " ".join(
+            "%.1f,%.1f" % (PAD + (series[i]["t"] / tmax) * iw,
+                           H - PAD - ((series[i].get("altitude", 0) - altn) / altd) * ih)
+            for i in range(len(series)))
         chart_svg = (
             '<div class="chart"><svg viewBox="0 0 %d %d" width="100%%" height="%d" '
             'preserveAspectRatio="none">'
@@ -203,23 +241,40 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
             '<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#2A3140"/>'
             '<polyline points="%s" fill="none" stroke="#3B5BD7" stroke-width="2"/>'
             '<polyline points="%s" fill="none" stroke="#2F9E6F" stroke-width="1.5" stroke-dasharray="4 3"/>'
+            '<polyline points="%s" fill="none" stroke="#C9A227" stroke-width="1" opacity=".7"/>'
             '</svg><div class="legend"><span style="color:#3B5BD7">速度 m/s</span>'
-            '<span style="color:#2F9E6F">步频 spm(总)</span></div></div>'
+            '<span style="color:#2F9E6F">步频 spm(总)</span>'
+            '<span style="color:#C9A227">海拔 m</span></div></div>'
             % (W, H, H, PAD, PAD, W - PAD, PAD, PAD, H - PAD, W - PAD, H - PAD,
-               spd_pts, cad_pts)
-        )
+               spd_pts, cad_pts, alt_pts))
     elif series:
         chart_svg = '<div class="chart"><div class="sub">逐点序列不足，无法绘图</div></div>'
     else:
         chart_svg = '<div class="chart"><div class="sub">无逐点数据</div></div>'
 
-    stage_rows = []
-    for s in rep["stages"]:
-        stage_rows.append(
-            "<tr><td>{idx}</td><td>{t0}s</td><td>{km}</td>"
-            "<td>{pace_str} /km</td><td>{cadence} spm</td><td>{speed} m/s</td></tr>".format(**s)
-        )
-    stages_html = "\n".join(stage_rows[:200])  # 超长只列前 200 桶，避免巨页
+    # 外层：官方「分段数据」每公里表
+    per_km_rows = []
+    for s2 in rep.get("per_km", []):
+        per_km_rows.append(
+            "<tr><td>{idx}</td><td>{pace_str} /km</td><td>{altitude} m</td>"
+            "<td>{cadence} spm</td></tr>".format(**s2))
+    per_km_html = "\n".join(per_km_rows)
+    pace_range_html = esc(rep.get("pace_range_str", "-"))
+    ascent_split_html = esc(rep.get("ascent_split", "-"))
+
+    # 逐点层（详细数据）：细粒度表
+    pt_rows = []
+    if series:
+        step = max(1, len(series) // 120)
+        for i in range(0, len(series), step):
+            x = series[i]
+            mm, ss = divmod(x["t"], 60)
+            pt_rows.append(
+                "<tr><td>%d:%02d</td><td>%.0f m</td><td>%.2f m/s</td>"
+                "<td>%d spm</td><td>%.1f m</td></tr>" % (
+                    mm, ss, x.get("distance_m", 0), x.get("speed", 0),
+                    x.get("cadence", 0), x.get("altitude", 0)))
+    pt_html = "\n".join(pt_rows)
 
     date_str = rep["date"].strftime("%Y-%m-%d") if rep.get("date") else ""
     start_str = rep["start"].strftime("%H:%M:%S") if rep.get("start") else ""
@@ -241,12 +296,14 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
     details.drill{margin-top:18px;border:1px solid #2A3140;border-radius:6px;background:#161B22}
     details.drill summary{cursor:pointer;padding:12px 14px;font-weight:700;color:#3B5BD7;list-style:none}
     details.drill summary::-webkit-details-marker{display:none}
-    details.drill summary::before{content:"▸ ";color:#5C6577}
-    details.drill[open] summary::before{content:"▾ "}
+    details.drill summary::before{content:"\25B8 ";color:#5C6577}
+    details.drill[open] summary::before{content:"\25BE "}
     .drill-body{padding:0 14px 14px}
     .chart{margin-top:10px;background:#0E1116;border:1px solid #1E242E;border-radius:6px;padding:10px}
     .chart svg{display:block}
     .legend{display:flex;gap:16px;margin-top:8px;font-size:11px;font-family:'JetBrains Mono',monospace}
+    .kv{display:flex;gap:24px;margin:6px 0;font-size:13px}
+    .kv b{color:#E6EAF2}
     .foot{color:#5C6577;font-size:11px;margin-top:20px;border-top:1px solid #2A3140;padding-top:10px}
     """
     cards = [
@@ -273,18 +330,30 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
 <h1>跑步数据报告 · 完整信息</h1>
 <div class="sub">%s %s%s · 本地生成，可直接对照官方</div>
 <div class="grid">%s</div>
-<details class="drill"><summary>查看详情（阶段配速 + 逐点曲线）</summary><div class="drill-body">
-<h2>逐点速度 / 步频曲线</h2>
-%s
-<h2>阶段配速（每 10s 桶，前 200）</h2>
+
+<h2>分段数据（每 1 公里）</h2>
 <div class="scroll"><table>
-<thead><tr><th>桶</th><th>起点</th><th>本段km</th><th>配速</th><th>步频</th><th>速度</th></tr></thead>
+<thead><tr><th>分段</th><th>配速</th><th>海拔</th><th>步频</th></tr></thead>
+<tbody>%s</tbody></table></div>
+<div class="kv">
+  <div>分段配速区间 <b>%s</b></div>
+  <div>分段爬升 <b>%s</b></div>
+</div>
+
+<details class="drill"><summary>详细数据（逐点海拔 / 配速 / 步频 / 曲线）</summary><div class="drill-body">
+<h2>逐点曲线（速度 + 步频 + 海拔）</h2>
+%s
+<h2>逐点明细（采样，前 120 行）</h2>
+<div class="scroll"><table>
+<thead><tr><th>时刻</th><th>累计距离</th><th>速度</th><th>步频</th><th>海拔</th></tr></thead>
 <tbody>%s</tbody></table></div>
 </div></details>
-<div class="foot">生成时间 %s · 文件 %s · 对齐官方记录页字段（距离/有效里程/时长/卡路里/功率/步数/步频/爬升/速度区间/状态 + reasonList 达标判定）</div>
+
+<div class="foot">生成时间 %s · 文件 %s · 对齐官方记录页字段（分段数据每公里 配速/海拔/步频 + 分段配速区间/爬升 + 逐点详细）</div>
 </div></body></html>""" % (css, esc(date_str), esc(start_str),
                           ("（" + esc(filepath_hint) + "）") if filepath_hint else "",
-                          card_html, chart_svg, stages_html,
+                          card_html, per_km_html, pace_range_html, ascent_split_html,
+                          chart_svg, pt_html,
                           datetime.now().strftime("%Y-%m-%d %H:%M:%S"), esc(filepath_hint))
 
 

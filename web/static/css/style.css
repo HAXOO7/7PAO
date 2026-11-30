@@ -949,3 +949,7 @@ button { font-family: inherit; }
 }
 .dev-detect-result.ok { color: var(--success, #4caf7d); }
 .dev-detect-result.err { color: var(--error, #e06c6c); }
+
+/* 海拔区间输入 */
+.alt-row{display:flex;align-items:center;gap:6px}
+.alt-row input{flex:1;min-width:60px}

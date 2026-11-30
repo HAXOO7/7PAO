@@ -957,6 +957,8 @@ function collectSingleFormData() {
         device_preset: document.getElementById('single-device-preset').value,
         device_custom: (document.getElementById('single-device-custom')?.value || '').trim() || undefined,
         city: document.getElementById('single-city').value || '冰岛',
+        altitude_min: (function(){ var v = document.getElementById('single-alt-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        altitude_max: (function(){ var v = document.getElementById('single-alt-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         ref_rrid: (document.getElementById('single-ref').value || '').trim() || undefined,
         create_report: document.getElementById('single-open-report').checked,
         direct_submit: document.getElementById('single-direct-submit').checked,

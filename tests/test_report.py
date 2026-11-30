@@ -30,22 +30,25 @@ def test_compute_report_fields():
     assert rep["distance_km"] == 3.0
     assert rep["duration_sec"] == 1500
     assert rep["official_kcal"] > 0, "官方卡路里应>0"
-    assert rep["stages"], "阶段配速应非空"
+    assert rep["per_km"], "分段数据(每km)应非空"
+    assert rep["per_km"][0].get("pace_str"), "分段配速应非空"
+    assert "pace_range_str" in rep, "分段配速区间字段应存在"
+    assert "ascent_split" in rep, "分段爬升字段应存在"
     assert rep["series"], "逐点序列应非空"
 
 
 def test_render_terminal_contains_sections():
     rep = compute_report(_data(), distance_km=3.0, calories=220)
     txt = render_terminal(rep)
-    for kw in ("完整数据核对", "总距离", "平均配速", "阶段配速", "逐点采样"):
+    for kw in ("完整数据核对", "总距离", "平均配速", "分段数据", "逐点采样"):
         assert kw in txt, "缺: " + kw
 
 
-def test_render_terminal_stage_cap():
+def test_render_terminal_per_km_cap():
     rep = compute_report(_data(), distance_km=3.0, calories=220)
-    n_stages = len(rep["stages"])
-    capped = render_terminal(rep, max_stages=2)
-    assert "仅列前 2" in capped or n_stages <= 2
+    n = len(rep["per_km"])
+    capped = render_terminal(rep, max_stages=1)
+    assert "仅列前 1" in capped or n <= 1
 
 
 def test_render_html_selfcontained():
