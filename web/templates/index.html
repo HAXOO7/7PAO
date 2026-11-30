@@ -204,6 +204,10 @@
                                     <input type="number" id="daily-max-pace" step="0.1" min="1" value="8.0">
                                 </div>
                                 <div class="form-group">
+                                    <label for="daily-duration-min">时长 (min/天，留空按配速区间)</label>
+                                    <input type="number" id="daily-duration-min" step="1" min="1" placeholder="填了则反推配速，区间内随机">
+                                </div>
+                                <div class="form-group">
                                     <label for="daily-start-time-min">最早开始时间</label>
                                     <input type="time" id="daily-start-time-min" value="06:00">
                                 </div>
@@ -271,6 +275,10 @@
                                 <div class="form-group">
                                     <label for="total-max-pace">最慢配速 (min/km)</label>
                                     <input type="number" id="total-max-pace" step="0.1" min="1" value="8.0">
+                                </div>
+<div class="form-group">
+                                    <label for="total-duration-min">时长 (min/天，留空按配速区间)</label>
+                                    <input type="number" id="total-duration-min" step="1" min="1" placeholder="填了则反推配速">
                                 </div>
                                 <div class="form-group">
                                     <label for="total-start-time-min">最早开始时间</label>
@@ -341,6 +349,17 @@
                                         <option value="android_xiaomi13">Android · 小米13</option>
                                         <option value="android_oppo">Android · OPPO</option>
                                     </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-device-preset">识别我的设备（登录后拉真实 device_id，填入自定义）</label>
+                                    <div class="dev-detect-row">
+                                        <button type="button" id="detect-device-btn" class="btn btn-secondary btn-sm">识别我的设备</button>
+                                        <span id="dev-detect-result" class="dev-detect-result"></span>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-device-custom">自定义 device_id（识别后填入，留空用预设）</label>
+                                    <input type="text" id="single-device-custom" placeholder="识别到的 device_id 粘这里" autocomplete="off">
                                 </div>
                                 <div class="form-group">
                                     <label for="single-city">城市 (异地锚点)</label>
@@ -414,6 +433,10 @@
                                 <div class="form-group">
                                     <label for="dates-max-pace">最慢配速 (min/km)</label>
                                     <input type="number" id="dates-max-pace" step="0.1" min="1" value="8.0">
+                                </div>
+<div class="form-group">
+                                    <label for="dates-duration-min">时长 (min/天，留空按配速区间)</label>
+                                    <input type="number" id="dates-duration-min" step="1" min="1" placeholder="填了则反推配速，区间内随机">
                                 </div>
                                 <div class="form-group">
                                     <label for="dates-start-time-min">最早开始时间</label>

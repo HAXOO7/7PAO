@@ -164,6 +164,7 @@ def create_app() -> Flask:
     # GUI 直连：报告内嵌 + 直接上传（fail-closed，数据不符拒传）
     app.add_url_rule("/api/report/<job_id>", "get_report", get_report, methods=["GET"])
     app.add_url_rule("/api/submit", "direct_submit", direct_submit, methods=["POST"])
+    app.add_url_rule("/api/detect-device", "detect_device", detect_device, methods=["GET"])
 
     _install_security(app)
 
@@ -518,6 +519,7 @@ def _parse_generate_request(data: dict) -> GenerationConfig:
         "output_format": data.get("output_format", "fit"),
         "create_report": data.get("create_report", False),
         "device_preset": data.get("device_preset") or "android_redmi",
+        "device_custom": (data.get("device_custom") or "").strip(),
         "city": (data.get("city") or "冰岛").strip() or "冰岛",
         "ref_rrid": (data.get("ref_rrid") or "").strip(),
         "direct_submit": bool(data.get("direct_submit", False)),
@@ -547,7 +549,9 @@ def generate_daily():
         from src.generation_engine import GenerationEngine
 
         engine = GenerationEngine(_config_manager)
-        results = engine.generate_daily(start, end, min_km, max_km, config)
+        _dur_min = data.get("duration_min")
+        _dur_min = float(_dur_min) if _dur_min else 0
+        results = engine.generate_daily(start, end, min_km, max_km, config, duration_min=_dur_min)
 
         _cleanup_old_jobs()
 
@@ -591,7 +595,9 @@ def generate_total():
         from src.generation_engine import GenerationEngine
 
         engine = GenerationEngine(_config_manager)
-        results = engine.generate_total(start, end, total_km, config)
+        _dur_min = data.get("duration_min")
+        _dur_min = float(_dur_min) if _dur_min else 0
+        results = engine.generate_total(start, end, total_km, config, duration_min=_dur_min)
 
         _cleanup_old_jobs()
 
@@ -831,6 +837,57 @@ def get_report(job_id: str):
     return jsonify({"html": html, "report_path": p if html else ""})
 
 
+def detect_device():
+    """GET /api/detect-device?phone=&password=：登录账号，拉该账号真实设备列表。
+
+    返回 {ok, uid, devices:[{device_id, platform, device_name, last_active_ms}], count}。
+    接口不可用安全降级（ok=false + 原因），绝不抛 500 崩 GUI。
+    识别到的 device_id 可填入 GUI「设备外壳」自定义，让提交体用真机指纹（安全稳定）。
+    """
+    phone = (request.args.get("phone") or "").strip()
+    password = request.args.get("password") or ""
+    if not phone or not password:
+        return jsonify({"ok": False, "error": "缺少账号/密码"}), 400
+    try:
+        from src.submit import platform_login, Client
+        from src.submit.const import HOSTS
+        dev_preset = request.args.get("device_preset") or "android_redmi"
+        flow0 = SubmitFlow(uid=phone, allow_submit=False, preset=dev_preset)
+        client = flow0.client
+        try:
+            sess = platform_login(client, phone, password, log=logger.info)
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"ok": False, "error": "登录失败（接口不可用）: %s" % e}), 502
+        client.with_credentials(uid=sess["uid"], token=sess["token"], unid=sess.get("unid"))
+        # 拉设备列表（只读）；接口路径按 v7 协议，缺失字段安全回退
+        try:
+            raw = client.request("POST", HOSTS["run"] + "/api/v78/user/device/list", {})
+            from src.submit.client import expect_ok
+            biz = expect_ok(raw)
+            data = biz.get("data") or {}
+            if isinstance(data, str):
+                import json as _json
+                try: data = _json.loads(data)
+                except Exception: data = {}
+            arr = data.get("list") or data.get("devices") or []
+            devices = []
+            for d in arr:
+                devices.append({
+                    "device_id": str(d.get("deviceId") or d.get("device_id") or ""),
+                    "platform": str(d.get("osType") or d.get("platform") or ""),
+                    "device_name": str(d.get("deviceName") or d.get("device_name") or ""),
+                    "last_active_ms": int(d.get("lastActiveTime") or d.get("last_active_ms") or 0),
+                })
+            return jsonify({"ok": True, "uid": sess["uid"], "devices": devices, "count": len(devices)})
+        except Exception as e:  # noqa: BLE001
+            # 设备接口不可用：仍回登录成功 + 空设备（GUI 显示「识别失败，可用预设」）
+            return jsonify({"ok": True, "uid": sess["uid"], "devices": [], "count": 0,
+                           "note": "设备列表接口不可用（%s）" % e}), 200
+    except Exception as e:  # noqa: BLE001
+        logger.error("detect_device 失败: %s", e, exc_info=True)
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 def direct_submit():
     """POST /api/submit：GUI「直接上传」——登录→参考记录（手动 rrid 优先/自动达标）
     →生成同口径点位→自检+数据合理性校验→confirm=True 才真提交（fail-closed，
@@ -852,7 +909,10 @@ def direct_submit():
         dev_preset = data.get("device_preset") or "android_redmi"
         uid = (data.get("uid") or "").strip()
 
+        _dev_custom = (data.get("device_custom") or "").strip()
         flow0 = SubmitFlow(uid=uid or phone, allow_submit=False, preset=dev_preset)
+        if _dev_custom:
+            flow0.device.custom_device_id = _dev_custom  # 真机 device_id 优先（安全稳定）
         client = flow0.client
         try:
             sess = platform_login(client, phone, password, log=logger.info)

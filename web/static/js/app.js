@@ -10,6 +10,66 @@ const OUTPUT_FORMATS = ['fit', 'tcx'];
 const trackMetaCache = new Map();
 
 // 页面加载时初始化
+// 报告模态框关闭：report-close 按钮 / 点遮罩
+document.addEventListener('click', (e) => {
+    const m = document.getElementById('report-modal');
+    if (!m || m.hidden) return;
+    if (e.target.id === 'report-close' || e.target.id === 'report-modal') {
+        m.dataset.open = 'false';
+        m.hidden = true;
+        const fr = document.getElementById('report-frame');
+        if (fr) fr.innerHTML = '';
+    }
+});
+
+// 识别我的设备：登录 + 拉账号真实设备列表，把 device_id 填入自定义外壳（安全稳定）
+document.addEventListener('click', (e) => {
+    if (e.target && e.target.id === 'detect-device-btn') {
+        detectMyDevice();
+    }
+});
+
+async function detectMyDevice() {
+    const btn = document.getElementById('detect-device-btn');
+    const res = document.getElementById('dev-detect-result');
+    if (!btn || !res) return;
+    const phone = prompt('账号手机号（识别登录后拉设备）：', '');
+    if (!phone) return;
+    const password = prompt('账号密码：', '');
+    if (!password) return;
+    const preset = (document.getElementById('single-device-preset') || {}).value || 'android_redmi';
+    res.textContent = '识别中...';
+    res.className = 'dev-detect-result';
+    btn.disabled = true;
+    try {
+        const q = `phone=${encodeURIComponent(phone)}&password=${encodeURIComponent(password)}&device_preset=${encodeURIComponent(preset)}`;
+        const r = await fetch(`/api/detect-device?${q}`);
+        const j = await r.json();
+        if (!j.ok) {
+            res.textContent = j.error || ('识别失败(' + r.status + ')');
+            res.className = 'dev-detect-result err';
+        } else if (j.count > 0) {
+            const d = j.devices[0];
+            res.textContent = `识别到 ${j.count} 台设备 → 主设备 ${d.device_id || '(未知)'} [${d.platform || '?'}]`;
+            res.className = 'dev-detect-result ok';
+            // 把 device_id 填入自定义外壳（若有该输入框），否则提示
+            if (d.device_id) {
+                const c2 = document.getElementById('single-device-custom');
+                if (c2 && !c2.value) c2.value = d.device_id;
+            }
+            if (custom) custom.value = d.device_id;
+        } else {
+            res.textContent = j.note || '识别成功，但该账号无历史设备记录（可继续用预设外壳）';
+            res.className = 'dev-detect-result';
+        }
+    } catch (err) {
+        res.textContent = '识别请求异常: ' + err.message;
+        res.className = 'dev-detect-result err';
+    } finally {
+        btn.disabled = false;
+    }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
     initDates();
     initTabs();
@@ -840,6 +900,7 @@ function collectDailyFormData() {
         max_pace: parseFloat(document.getElementById('daily-max-pace').value),
         start_time_min: document.getElementById('daily-start-time-min').value || '06:00',
         start_time_max: document.getElementById('daily-start-time-max').value || '08:00',
+        duration_min: (function(){ var v = document.getElementById('daily-duration-min'); return v && v.value ? parseFloat(v.value) : undefined; })(),
         output_dir: document.getElementById('daily-output-dir').value,
         include_track: !(document.getElementById('daily-no-track')?.checked ?? false),
         apply_correction: !(document.getElementById('daily-no-correction')?.checked ?? false),
@@ -867,6 +928,7 @@ function collectTotalFormData() {
         max_pace: parseFloat(document.getElementById('total-max-pace').value),
         start_time_min: document.getElementById('total-start-time-min').value || '06:00',
         start_time_max: document.getElementById('total-start-time-max').value || '08:00',
+        duration_min: (function(){ var v = document.getElementById('total-duration-min'); return v && v.value ? parseFloat(v.value) : undefined; })(),
         output_dir: document.getElementById('total-output-dir').value,
         output_format: getSelectedFormat(),
     };
@@ -893,6 +955,7 @@ function collectSingleFormData() {
         output_format: getSelectedFormat(),
         duration_min: (function(){ var v = document.getElementById('single-duration-min'); return v && v.value ? parseFloat(v.value) : undefined; })(),
         device_preset: document.getElementById('single-device-preset').value,
+        device_custom: (document.getElementById('single-device-custom')?.value || '').trim() || undefined,
         city: document.getElementById('single-city').value || '冰岛',
         ref_rrid: (document.getElementById('single-ref').value || '').trim() || undefined,
         create_report: document.getElementById('single-open-report').checked,
@@ -927,6 +990,7 @@ function collectDatesFormData() {
         max_pace: parseFloat(document.getElementById('dates-max-pace').value),
         start_time_min: document.getElementById('dates-start-time-min').value || '06:00',
         start_time_max: document.getElementById('dates-start-time-max').value || '08:00',
+        duration_min: (function(){ var v = document.getElementById('dates-duration-min'); return v && v.value ? parseFloat(v.value) : undefined; })(),
         output_dir: document.getElementById('dates-output-dir').value,
         output_format: getSelectedFormat(),
     };
@@ -1016,7 +1080,7 @@ async function openReportModal(result) {
 
     frame.textContent = '加载报告中...';
     modal.hidden = false;
-    modal.style.display = 'flex';
+    modal.dataset.open = 'true';
 
     let html = result && result.report_html;
     if (!html && result && result.job_id) {

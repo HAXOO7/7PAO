@@ -63,6 +63,7 @@ class GenerationEngine:
         min_km: float,
         max_km: float,
         config: GenerationConfig,
+        duration_min: float = 0,
     ) -> list[GenerationResult]:
         """每日范围生成
 
@@ -81,6 +82,15 @@ class GenerationEngine:
             start_date, end_date, min_km, max_km,
         )
 
+        if duration_min and duration_min > 0:
+            import random
+            p1 = round(duration_min / min_km, 2)
+            p2 = round(duration_min / max_km, 2)
+            lo, hi = (p1, p2) if p1 < p2 else (p2, p1)
+            config.min_pace = lo
+            config.max_pace = hi
+            logger.info("时长模式：duration_min=%s → 配速区间 %.2f-%.2f", duration_min, lo, hi)
+
         planner = DailyPlanner(config)
         plans = planner.plan(start_date, end_date, min_km, max_km)
 
@@ -92,6 +102,7 @@ class GenerationEngine:
         end_date: datetime.date,
         total_km: float,
         config: GenerationConfig,
+        duration_min: float = 0,
     ) -> list[GenerationResult]:
         """总公里数生成
 
@@ -108,6 +119,15 @@ class GenerationEngine:
             "总公里数生成: %s ~ %s, 目标 %.1f km",
             start_date, end_date, total_km,
         )
+
+        if duration_min and duration_min > 0:
+            import random
+            # 总公里数模式：按总目标配速反推，锁配速区间
+            p = round(duration_min / (total_km / max((end_date - start_date).days, 1)), 2)
+            config.min_pace = p
+            config.max_pace = p
+            config.enable_pace_fluctuation = False
+            logger.info("总公里数时长模式：duration_min=%s → 配速 %.2f", duration_min, p)
 
         planner = TotalKmPlanner(config)
         running_plan = planner.plan(start_date, end_date, total_km)
