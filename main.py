@@ -294,7 +294,7 @@ def _review_submit(flow, points, total_dist, total_time, total_steps, start_ms,
     确认前绝不发任何写请求（fail-closed）。第二遍与第一遍同点位同桶，数据一致。
     """
     from src.core.models import ExportData, TrackpointData
-    from src.report import build_report_file
+    from src.report import build_report_file, compute_report, render_terminal
 
     # 报告需逐点数据（TrackpointData）。第一遍 dry-run 只回了聚合桶，这里按点位补齐。
     # 复用 _build_track_for_check 已算好的 speed_buckets/step_buckets 做阶段配速口径。
@@ -337,6 +337,12 @@ def _review_submit(flow, points, total_dist, total_time, total_steps, start_ms,
         open_browser=False,
         distance_km=distance_km,
     )
+    # 终端直打完整数据（总+阶段配速），--review 时不必开 HTML 即可核对
+    try:
+        _rep = compute_report(export_data, distance_km=distance_km, calories=0)
+        print(render_terminal(_rep))
+    except Exception:  # noqa: BLE001 - 终端打印失败不影响提交流程
+        pass
     print("-" * 60)
     print("[review] 完整报告已生成: %s" % report_path)
     avg_speed = (total_dist / total_time) if total_time > 0 else 0.0

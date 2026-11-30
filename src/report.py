@@ -134,6 +134,46 @@ def compute_report(data: ExportData, distance_km: float = None,
     }
 
 
+def render_terminal(rep: dict, max_stages: int = 60) -> str:
+    """终端完整数据（总信息 + 阶段配速表），--review 时直接打印，无需开 HTML。
+
+    对齐官方口径：官方卡路里/功率 + 阶段配速 + 步频 + 速度区间。
+    超长阶段表只列前 max_stages 桶，末尾标注总数。
+    """
+    L = []
+    L.append("=" * 52)
+    L.append("完整数据核对（对照官方）")
+    L.append("=" * 52)
+    L.append("日期        %s" % rep.get("date", "-"))
+    L.append("开始时间    %s" % (rep.get("start") or "-"))
+    L.append("总距离      %.2f km" % rep.get("distance_km", 0.0))
+    L.append("时长        %s" % rep.get("duration_str", "-"))
+    L.append("卡路里      %s kcal（官方 %s）" % (
+        rep.get("calories", 0), rep.get("official_kcal", 0)))
+    L.append("功率        %s W（官方 %s）" % (
+        rep.get("avg_power", "-"), rep.get("official_power", 0)))
+    L.append("步数        %s" % rep.get("total_steps", 0))
+    L.append("平均配速    %s /km" % rep.get("avg_pace_str", "-"))
+    L.append("平均步频    %s spm（总）" % rep.get("avg_cadence", 0))
+    L.append("爬升        %s m" % rep.get("ascent", 0))
+    L.append("速度区间    %.2f ~ %.2f m/s" % (
+        rep.get("speed_bottom", 0), rep.get("speed_top", 0)))
+    L.append("")
+    stages = rep.get("stages") or []
+    if stages:
+        L.append("-" * 52)
+        L.append("阶段配速（每 10s 一桶）")
+        L.append("%-4s %-8s %-9s %-9s %-8s" % ("桶", "起始s", "配速/km", "步频spm", "速度m/s"))
+        for s in stages[:max_stages]:
+            L.append("%-4d %-8d %-9s %-9d %-8.2f" % (
+                s["idx"], s["t0"], s["pace_str"], s["cadence"], s["speed"]))
+        if len(stages) > max_stages:
+            L.append("  … 共 %d 桶，仅列前 %d" % (len(stages), max_stages))
+        L.append("-" * 52)
+    L.append("逐点采样    %d 点（HTML 报告含逐点速度/步频曲线）" % rep.get("points", 0))
+    return "\n".join(L)
+
+
 def render_html(rep: dict, filepath_hint: str = "") -> str:
     """渲染暗色主题 HTML 报告。"""
     def esc(s):
