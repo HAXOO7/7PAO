@@ -804,6 +804,33 @@ button { font-family: inherit; }
 .obs-scroll { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
 .obs-table th, .obs-table td { font-size: 12px; }
 .obs-table tbody tr[data-rrid] { cursor: pointer; }
+/* 关于 tab */
+.about-view { padding: 6px 0; }
+.about-card {
+    background: var(--panel, #161B22);
+    border: 1px solid var(--border, #2A3140);
+    border-radius: 8px;
+    padding: 18px 20px;
+    max-width: 520px;
+}
+.about-name { font-size: 20px; font-weight: 800; letter-spacing: .02em; }
+.about-ver { display: inline-block; margin: 6px 0 14px; }
+.about-rows { display: grid; gap: 8px; margin-bottom: 14px; }
+.about-rows > div {
+    display: flex; gap: 10px; align-items: baseline;
+    font-size: 12px; border-bottom: 1px dashed var(--border, #2A3140); padding-bottom: 7px;
+}
+.about-rows span { color: var(--text-dim, #5C6577); min-width: 72px; flex-shrink: 0; }
+.about-rows b { font-family: ui-monospace, 'JetBrains Mono', monospace; font-weight: 600; font-size: 11px; }
+.about-rows a { color: var(--accent, #3B5BD7); text-decoration: none; }
+.about-rows a:hover { text-decoration: underline; }
+.about-note { font-size: 11px; color: var(--text-dim, #5C6577); }
+/* 识别设备列表 + 已套用提示 */
+.dev-detect-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dev-detect-picked {
+    margin-top: 6px; font-size: 11px; color: var(--text-dim, #5C6577);
+    font-family: ui-monospace, 'JetBrains Mono', monospace;
+}
 .obs-empty { text-align: center; color: var(--text-3); padding: 18px !important; font-family: var(--sans); }
 
 /* 详情面板 */

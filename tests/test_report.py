@@ -32,6 +32,10 @@ def test_compute_report_fields():
     assert rep["official_kcal"] > 0, "官方卡路里应>0"
     assert rep["per_km"], "分段数据(每km)应非空"
     assert rep["per_km"][0].get("pace_str"), "分段配速应非空"
+    # 官方「每公里数据」列口径：#/公里/分段用时/累计用时/配速
+    assert rep["per_km"][0].get("seg_time_str"), "分段用时应非空"
+    assert rep["per_km"][0].get("cum_time_str"), "累计用时应非空"
+    assert rep["per_km"][0].get("km_str") == "1.00", "完整公里应显示 1.00"
     assert "pace_range_str" in rep, "分段配速区间字段应存在"
     assert "ascent_split" in rep, "分段爬升字段应存在"
     assert rep["series"], "逐点序列应非空"
@@ -40,7 +44,7 @@ def test_compute_report_fields():
 def test_render_terminal_contains_sections():
     rep = compute_report(_data(), distance_km=3.0, calories=220)
     txt = render_terminal(rep)
-    for kw in ("完整数据核对", "总距离", "平均配速", "分段数据", "逐点采样"):
+    for kw in ("完整数据核对", "总距离", "平均配速", "每公里数据", "分段用时", "累计用时", "逐点采样"):
         assert kw in txt, "缺: " + kw
 
 

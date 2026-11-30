@@ -46,6 +46,7 @@
                     <button type="button" class="obs-tab" data-obs="rank">排行</button>
                     <button type="button" class="obs-tab" data-obs="cheat">违规</button>
                     <button type="button" class="obs-tab" data-obs="log">日志</button>
+                    <button type="button" class="obs-tab" data-obs="about">关于</button>
                 </div>
 
                 <div id="obs-records" class="obs-view">
@@ -87,6 +88,24 @@
                 <div id="obs-cheat" class="obs-view" hidden>
                     <div class="obs-toolbar"><button type="button" id="obs-cheat-refresh" class="btn btn-secondary btn-sm">违规自查</button></div>
                     <div id="obs-cheat-body" class="obs-cheat"><div class="obs-empty">登录后可自查</div></div>
+                </div>
+
+                <div id="obs-about" class="obs-view about-view" hidden>
+                    <div class="about-card">
+                        <div class="about-name">codex007</div>
+                        <div class="about-ver mono-tag">v<span id="about-version">…</span></div>
+                        <div class="about-rows">
+                            <div><span>仓库</span><a href="https://github.com/HAXOO7/7PAO" target="_blank" rel="noopener">github.com/HAXOO7/7PAO</a></div>
+                            <div><span>上游</span><a href="https://github.com/EmberCollective/CampusRunning" target="_blank" rel="noopener">EmberCollective/CampusRunning</a></div>
+                            <div><span>运行环境</span><b>Windows 桌面版（WebView2）</b></div>
+                        </div>
+                        <div class="about-rows">
+                            <div><span>设备指纹</span><b>~/.codex007/.codex007-device-id-＜sha8＞</b></div>
+                            <div><span>提交台账</span><b>~/.codex007/submissions/＜uid＞.jsonl</b></div>
+                            <div><span>生成产物</span><b>output/</b></div>
+                        </div>
+                        <div class="about-note">仅自用 · 账号风险自担 · 数据本地生成，上传前八类自检</div>
+                    </div>
                 </div>
 
                 <div id="obs-log" class="obs-view" hidden>

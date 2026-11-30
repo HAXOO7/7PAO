@@ -49,15 +49,22 @@ async function detectMyDevice() {
             res.textContent = j.error || ('识别失败(' + r.status + ')');
             res.className = 'dev-detect-result err';
         } else if (j.count > 0) {
-            const d = j.devices[0];
-            res.textContent = `识别到 ${j.count} 台设备 → 主设备 ${d.device_id || '(未知)'} [${d.platform || '?'}]`;
+            res.textContent = `识别到 ${j.count} 台：`;
             res.className = 'dev-detect-result ok';
-            // 把 device_id 填入自定义外壳（若有该输入框），否则提示
-            if (d.device_id) {
-                const c2 = document.getElementById('single-device-custom');
-                if (c2 && !c2.value) c2.value = d.device_id;
-            }
-            if (custom) custom.value = d.device_id;
+            // 逐台设备可点选 → 填入自定义 device_id + 对应平台外壳（真机指纹优先，安全稳定）
+            const list = document.createElement('div');
+            list.className = 'dev-detect-list';
+            j.devices.forEach((d, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'btn btn-secondary btn-sm';
+                b.textContent = `${i + 1}. ${d.device_name || d.platform || '设备'} ${d.device_id ? d.device_id.slice(0, 8) + '…' : ''}`;
+                b.title = d.device_id || '';
+                b.addEventListener('click', () => applyDetectedDevice(d, res, j.count > 1));
+                list.appendChild(b);
+            });
+            res.appendChild(list);
+            applyDetectedDevice(j.devices[0], res, j.count > 1);
         } else {
             res.textContent = j.note || '识别成功，但该账号无历史设备记录（可继续用预设外壳）';
             res.className = 'dev-detect-result';
@@ -67,6 +74,30 @@ async function detectMyDevice() {
         res.className = 'dev-detect-result err';
     } finally {
         btn.disabled = false;
+    }
+}
+
+// 把识别到的某台真机应用到「自定义 device_id + 平台外壳」
+function applyDetectedDevice(d, res, multi) {
+    const custom = document.getElementById('single-device-custom');
+    if (d.device_id && custom) custom.value = d.device_id;
+    const presetSel = document.getElementById('single-device-preset');
+    if (presetSel) {
+        const isIos = String(d.platform || '').toLowerCase().indexOf('ios') >= 0;
+        const vals = Array.from(presetSel.options).map(o => o.value);
+        const want = isIos
+            ? (vals.indexOf('ios_iphone15') >= 0 ? 'ios_iphone15' : vals[0])
+            : (vals.indexOf('android_redmi') >= 0 ? 'android_redmi' : vals[0]);
+        presetSel.value = want;
+    }
+    if (res) {
+        const old = res.querySelector('.dev-detect-picked');
+        if (old) old.remove();
+        const t = document.createElement('div');
+        t.className = 'dev-detect-picked';
+        t.textContent = `已套用真机 ${d.device_id ? d.device_id.slice(0, 8) + '…' : '(未知)'}（${d.device_name || '未知机型'} · ${d.platform || '?'})` +
+            (multi ? ' · 点上方其他设备可切换' : '');
+        res.appendChild(t);
     }
 }
 
@@ -93,6 +124,8 @@ async function loadAppVersion() {
             el.textContent = `v${data.version}`;
             el.title = data.name || '';
         }
+        const aboutEl = document.getElementById('about-version');
+        if (aboutEl && data.version) aboutEl.textContent = data.version;
     } catch (error) {
         // 静默降级，保持留空
     }

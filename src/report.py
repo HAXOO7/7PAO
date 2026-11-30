@@ -30,6 +30,12 @@ def dur_str(sec: float) -> str:
     return "%d:%02d:%02d" % (sec // 3600, (sec % 3600) // 60, sec % 60)
 
 
+def seg_time_str(sec: float) -> str:
+    """官方「分段用时/累计用时」口径：M:SS（如 7:03 / 34:27），不显示 0 小时位。"""
+    sec = int(sec or 0)
+    return "%d:%02d" % (sec // 60, sec % 60)
+
+
 def total_ascent(trackpoints) -> int:
     """累计爬升（米）：相邻点海拔上升累加，下降不计。"""
     up = 0
@@ -96,9 +102,15 @@ def compute_report(data: ExportData, distance_km: float = None,
             v_avg = (sum(seg_spd) / len(seg_spd)) if seg_spd else 0
             seg_pace = (60.0 / v_avg) if v_avg > 0 else 0.0
             paces.append(seg_pace)
+            # 官方「每公里数据」列口径：分段用时 + 累计用时（min:ss，官方 1km 即 1000s）
+            seg_time_s = 1000.0 if kidx < full_km else km * 1000.0 - full_km * 1000.0
+            cum_time_s = (kidx + 1) * 1000.0
             per_km.append({
                 "idx": kidx + 1,
-                "km": kidx + 1,
+                "km": round(km - kidx, 2),
+                "km_str": ("%.2f" % (km - kidx)) if kidx == full_km else "1.00",
+                "seg_time_str": seg_time_str(seg_time_s),
+                "cum_time_str": seg_time_str(cum_time_s),
                 "pace": round(seg_pace, 2),
                 "pace_str": pace_str(seg_pace),
                 "altitude": int(round(sum(seg_alt) / len(seg_alt))) if seg_alt else 0,
@@ -195,11 +207,14 @@ def render_terminal(rep: dict, max_stages: int = 60) -> str:
     per_km = rep.get("per_km") or []
     if per_km:
         L.append("-" * 52)
-        L.append("分段数据（每 1 公里）")
-        L.append("%-4s %-9s %-8s %-8s" % ("段", "配速/km", "海拔m", "步频spm"))
+        L.append("每公里数据")
+        L.append("%-4s %-6s %-9s %-9s %-8s" % ("#", "公里", "分段用时", "累计用时", "配速/km"))
         for s in per_km[:max_stages]:
-            L.append("%-4d %-9s %-8d %-8d" % (
-                s["idx"], s["pace_str"], s["altitude"], s["cadence"]))
+            L.append("%-4d %-6s %-9s %-9s %-8s" % (
+                s["idx"], s.get("km_str", "1.00"), s.get("seg_time_str", "-"),
+                s.get("cum_time_str", "-"), s["pace_str"]))
+        if len(per_km) > max_stages:
+            L.append("… 仅列前 %d / %d 公里" % (max_stages, len(per_km)))
         L.append("分段配速区间  %s" % rep.get("pace_range_str", "-"))
         L.append("分段爬升      %s" % rep.get("ascent_split", "-"))
         L.append("-" * 52)
@@ -252,28 +267,28 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
     else:
         chart_svg = '<div class="chart"><div class="sub">无逐点数据</div></div>'
 
-    # 外层：官方「分段数据」每公里表
+    # 外层：官方「每公里数据」表（列口径对齐官方记录页：# / 公里 / 分段用时 / 累计用时 / 配速）
     per_km_rows = []
     for s2 in rep.get("per_km", []):
-        per_km_rows.append(
-            "<tr><td>{idx}</td><td>{pace_str} /km</td><td>{altitude} m</td>"
-            "<td>{cadence} spm</td></tr>".format(**s2))
+        is_partial = s2.get("km_str", "1.00") != "1.00"
+        # 末尾不足 1 公里的残段高亮（对齐官方绿色残段行）
+        cls = ' class="km-partial"' if is_partial else ""
+        row = "<tr%s><td>{idx}</td><td>{km_str}</td><td>{seg_time_str}</td>" \
+              "<td>{cum_time_str}</td><td>{pace_str}</td></tr>"
+        per_km_rows.append((row % cls).format(**s2))
     per_km_html = "\n".join(per_km_rows)
     pace_range_html = esc(rep.get("pace_range_str", "-"))
     ascent_split_html = esc(rep.get("ascent_split", "-"))
 
-    # 逐点层（详细数据）：细粒度表
+    # 逐点层（详细数据）：全量逐点表（不截断，官方逐点口径 时刻/距离/速度/步频/海拔）
     pt_rows = []
-    if series:
-        step = max(1, len(series) // 120)
-        for i in range(0, len(series), step):
-            x = series[i]
-            mm, ss = divmod(x["t"], 60)
-            pt_rows.append(
-                "<tr><td>%d:%02d</td><td>%.0f m</td><td>%.2f m/s</td>"
-                "<td>%d spm</td><td>%.1f m</td></tr>" % (
-                    mm, ss, x.get("distance_m", 0), x.get("speed", 0),
-                    x.get("cadence", 0), x.get("altitude", 0)))
+    for x in (rep.get("series") or []):
+        mm, ss = divmod(int(x["t"]), 60)
+        pt_rows.append(
+            "<tr><td>%d:%02d</td><td>%.0f m</td><td>%.2f m/s</td>"
+            "<td>%d spm</td><td>%.1f m</td></tr>" % (
+                mm, ss, x.get("distance_m", 0), x.get("speed", 0),
+                x.get("cadence", 0), x.get("altitude", 0)))
     pt_html = "\n".join(pt_rows)
 
     date_str = rep["date"].strftime("%Y-%m-%d") if rep.get("date") else ""
@@ -292,6 +307,7 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
        letter-spacing:.06em;padding:6px 8px;border-bottom:1px solid #2A3140;text-align:left}
     td{font-family:'JetBrains Mono',monospace;font-size:12px;padding:6px 8px;border-bottom:1px solid #1E242E}
     h2{font-size:13px;color:#3B5BD7;margin:20px 0 6px}
+    tr.km-partial td{color:#2F9E6F;font-weight:700}
     .scroll{max-height:340px;overflow:auto;border:1px solid #2A3140;border-radius:6px}
     details.drill{margin-top:18px;border:1px solid #2A3140;border-radius:6px;background:#161B22}
     details.drill summary{cursor:pointer;padding:12px 14px;font-weight:700;color:#3B5BD7;list-style:none}
@@ -331,9 +347,9 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
 <div class="sub">%s %s%s · 本地生成，可直接对照官方</div>
 <div class="grid">%s</div>
 
-<h2>分段数据（每 1 公里）</h2>
+<h2>每公里数据</h2>
 <div class="scroll"><table>
-<thead><tr><th>分段</th><th>配速</th><th>海拔</th><th>步频</th></tr></thead>
+<thead><tr><th>#</th><th>公里</th><th>分段用时</th><th>累计用时</th><th>配速</th></tr></thead>
 <tbody>%s</tbody></table></div>
 <div class="kv">
   <div>分段配速区间 <b>%s</b></div>
@@ -343,17 +359,17 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
 <details class="drill"><summary>详细数据（逐点海拔 / 配速 / 步频 / 曲线）</summary><div class="drill-body">
 <h2>逐点曲线（速度 + 步频 + 海拔）</h2>
 %s
-<h2>逐点明细（采样，前 120 行）</h2>
+<h2>逐点明细（全量 %d 行）</h2>
 <div class="scroll"><table>
 <thead><tr><th>时刻</th><th>累计距离</th><th>速度</th><th>步频</th><th>海拔</th></tr></thead>
 <tbody>%s</tbody></table></div>
 </div></details>
 
-<div class="foot">生成时间 %s · 文件 %s · 对齐官方记录页字段（分段数据每公里 配速/海拔/步频 + 分段配速区间/爬升 + 逐点详细）</div>
+<div class="foot">生成时间 %s · 文件 %s · 对齐官方记录页（每公里数据 #/公里/分段用时/累计用时/配速 + 分段配速区间/爬升 + 逐点全量明细）</div>
 </div></body></html>""" % (css, esc(date_str), esc(start_str),
                           ("（" + esc(filepath_hint) + "）") if filepath_hint else "",
                           card_html, per_km_html, pace_range_html, ascent_split_html,
-                          chart_svg, pt_html,
+                          chart_svg, len(series), pt_html,
                           datetime.now().strftime("%Y-%m-%d %H:%M:%S"), esc(filepath_hint))
 
 
