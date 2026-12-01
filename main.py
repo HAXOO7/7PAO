@@ -176,6 +176,10 @@ def generate_single_file(args, engine: GenerationEngine, template_manager: Templ
         # 单文件模式使用固定配速
         overrides["min_pace"] = args.pace
         overrides["max_pace"] = args.pace
+    # 配速形态（默认 shape；用户显式指定则覆盖）
+    _pp = getattr(args, "pace_profile", None)
+    if _pp:
+        overrides["pace_profile"] = _pp
 
     # 单文件模式使用固定开始时间
     overrides["start_time_min"] = args.start_time
@@ -801,6 +805,10 @@ def main():
     single_parser.add_argument('--no-track', action='store_true', help='不生成轨迹点')
     single_parser.add_argument('--no-correction', action='store_true', help='不应用坐标修正')
     single_parser.add_argument('--no-pace-fluctuation', action='store_true', help='不应用配速波动')
+    single_parser.add_argument('--pace-profile', dest='pace_profile',
+                              choices=['shape','uniform','even_pace','positive','random'],
+                              default=None,
+                              help='配速形态：shape=前快中慢末冲(默认)/uniform=全程均匀/even_pace=负分割/positive=正分割/random=纯随机；不指定=shape')
     single_parser.add_argument('--format', choices=['tcx', 'fit'], help='输出文件格式 (默认: fit，Keep 导入请用 fit)')
     single_parser.add_argument('--zip', action='store_true', help='将生成的文件打包成ZIP压缩包')
     single_parser.add_argument('--report', action='store_true',

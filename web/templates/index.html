@@ -368,6 +368,16 @@
                                     <input type="number" id="single-duration-min" step="1" min="1" placeholder="留空按配速反推">
                                 </div>
                                 <div class="form-group">
+                                    <label for="single-pace-profile">配速形态（每公里起伏）</label>
+                                    <select id="single-pace-profile">
+                                        <option value="shape" selected>前快·中慢·末冲（默认·真人节奏）</option>
+                                        <option value="uniform">全程均匀</option>
+                                        <option value="even_pace">负分割（越跑越快）</option>
+                                        <option value="positive">正分割（越跑越慢）</option>
+                                        <option value="random">纯随机波动</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
                                     <label for="single-device-preset">设备外壳</label>
                                     <select id="single-device-preset">
                                         <option value="android_redmi" selected>Android · 红米 (稳定)</option>

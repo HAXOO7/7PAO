@@ -32,6 +32,7 @@ class PaceFluctuator:
         base_pace_min_per_km: float,
         fluctuation_intensity: float = 0.15,
         random_seed: Optional[int] = None,
+        profile: str = "shape",
     ) -> None:
         """初始化配速波动器。
 
@@ -39,9 +40,11 @@ class PaceFluctuator:
             base_pace_min_per_km: 基础配速（分钟/公里）。
             fluctuation_intensity: 波动强度（0.0-1.0，默认0.15）。
             random_seed: 随机种子，用于可重现的结果。
+            profile: 配速形态 shape/uniform/even_pace/positive/random/custom。
         """
         self.base_pace: float = base_pace_min_per_km
         self.fluctuation_intensity: float = fluctuation_intensity
+        self.profile: str = (profile or "shape").lower().strip() or "shape"
 
         if random_seed is not None:
             random.seed(random_seed)
@@ -105,42 +108,46 @@ class PaceFluctuator:
         Returns:
             配速倍数。
         """
-        # 热身阶段：配速较慢（比目标配速慢10-20%）
-        if progress <= self.phases['warmup'][1]:
-            # 从慢20%逐渐到慢10%
-            return 1.2 - 0.1 * (progress / self.phases['warmup'][1])
+        # 按形态分发：默认 shape；其他形态走各自曲线（配速越小越快）
+        if self.profile == "uniform":
+            # 全程均匀：恒 1.0（波动仅来自下方周期性+随机噪声）
+            return 1.0
+        if self.profile == "even_pace":
+            # 负分割：越跑越快（起跑略慢 1.06 → 末段最快 0.94）
+            return 1.06 - 0.12 * progress
+        if self.profile == "positive":
+            # 正分割：越跑越慢（起跑最快 0.94 → 末段最慢 1.08）
+            return 0.94 + 0.14 * progress
+        if self.profile == "random":
+            # 纯随机波动（保留旧随机行为，不做固定形态）：围绕 1.0 随机 ±15%
+            return 1.0 + (random.random() * 2 - 1) * 0.15
+        # 默认 / "shape" / "custom"：真人节奏四段形态
+        # 形态（真人节奏）：起跑快 → 中段稳/稍慢 → 较后更慢 → 末段冲一小段快。
+        # 配速值越小越快；下面用“相对目标配速的倍数”表达，末段必冲（确定性，不靠随机）。
+        warm_lo, warm_hi = self.phases['warmup']
+        st_lo, st_hi = self.phases['steady']
+        ft_lo, ft_hi = self.phases['fatigue']
+        fin_lo, fin_hi = self.phases['final']
 
-        # 稳定阶段：配速接近目标（正负5%）
-        elif progress <= self.phases['steady'][1]:
-            # 在目标配速附近小幅波动
-            steady_progress = (
-                (progress - self.phases['steady'][0])
-                / (self.phases['steady'][1] - self.phases['steady'][0])
-            )
-            return 1.0 + 0.05 * math.sin(steady_progress * math.pi * 4)
+        # 1) 起跑阶段（0~10%）：比目标快 5~8%（倍率 <1，越小越快），快速入定速
+        if progress <= warm_hi:
+            x = progress / warm_hi if warm_hi > 0 else 0.0
+            return 0.93 + 0.05 * x  # 0.93（快）→ 0.98
 
-        # 疲劳阶段：配速逐渐减慢（比目标配速慢5-15%）
-        elif progress <= self.phases['fatigue'][1]:
-            # 从慢5%逐渐到慢15%
-            fatigue_progress = (
-                (progress - self.phases['fatigue'][0])
-                / (self.phases['fatigue'][1] - self.phases['fatigue'][0])
-            )
-            return 1.05 + 0.1 * fatigue_progress
+        # 2) 稳定阶段（10%~70%）：接近目标，中段略微放慢（稍慢）
+        elif progress <= st_hi:
+            x = (progress - st_lo) / max(st_hi - st_lo, 1e-6)
+            return 1.0 + 0.04 * x + 0.02 * math.sin(x * math.pi * 3)  # ~1.0 → 1.06
 
-        # 最后阶段：可能冲刺或保持
+        # 3) 疲劳阶段（70%~90%）：逐渐更慢（倍率升到 ~1.12）
+        elif progress <= ft_hi:
+            x = (progress - ft_lo) / max(ft_hi - ft_lo, 1e-6)
+            return 1.08 + 0.04 * x  # 1.08 → 1.12
+
+        # 4) 末段（90%~100%）：冲一小段快——倍率快速回落到 0.95（快），收尾快
         else:
-            # 50%概率短暂冲刺，50%概率保持或略微减慢
-            if random.random() < 0.5:
-                # 短暂冲刺：配速接近目标
-                final_progress = (
-                    (progress - self.phases['final'][0])
-                    / (self.phases['final'][1] - self.phases['final'][0])
-                )
-                return 1.05 - 0.1 * final_progress
-            else:
-                # 保持或略微减慢
-                return 1.15
+            x = (progress - fin_lo) / max(fin_hi - fin_lo, 1e-6)
+            return 1.12 - 0.17 * min(1.0, x / 0.6)  # 1.12 → ~0.95（前 60% 冲刺段）→ 末段保持快
 
     def _get_periodic_fluctuation(self, progress: float) -> float:
         """获取周期性波动因子。

@@ -188,6 +188,13 @@ class TemplateManager:
             "fixed_duration_min": getattr(config_dict, "fixed_duration_min", 0.0),
             "create_report": getattr(config_dict, "create_report", False),
             "open_report": getattr(config_dict, "open_report", False),
+            "pace_profile": getattr(config_dict, "pace_profile", "shape"),
+            "device_preset": getattr(config_dict, "device_preset", "android_redmi"),
+            "device_custom": getattr(config_dict, "device_custom", ""),
+            "city": getattr(config_dict, "city", "冰岛"),
+            "ref_rrid": getattr(config_dict, "ref_rrid", ""),
+            "direct_submit": getattr(config_dict, "direct_submit", False),
+            "altitude_range": getattr(config_dict, "altitude_range", None),
         }
 
         # 应用模板

@@ -1001,6 +1001,8 @@ function collectSingleFormData() {
         // 每公里配速区间（最快~最慢 min/km）：填了则优先于 single-pace，区间内随机
         single_pace_min: (function(){ var v = document.getElementById('single-pace-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         single_pace_max: (function(){ var v = document.getElementById('single-pace-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        // 配速形态：shape/uniform/even_pace/positive/random（默认 shape）
+        pace_profile: (function(){ var v = document.getElementById('single-pace-profile'); return v ? v.value : 'shape'; })(),
         device_preset: document.getElementById('single-device-preset').value,
         device_custom: (document.getElementById('single-device-custom')?.value || '').trim() || undefined,
         // 自定义外壳（选「自定义外壳」时展开手输）：系统/机型/品牌/版本/像素

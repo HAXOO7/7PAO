@@ -47,6 +47,7 @@ class TrackGenerator:
         cadence_anchor_spm: Optional[int] = None,
         altitude_base: Optional[float] = None,
         altitude_range: Optional[tuple] = None,
+        pace_profile: str = "shape",
     ) -> None:
         """初始化轨迹生成器。
 
@@ -60,6 +61,7 @@ class TrackGenerator:
             enable_cadence: 是否启用步频/步数数据自动生成。
             cadence_anchor_spm: 可选参考锚点总步频（spm）。给定时步频围绕该值
                 做 OU 回归（更像账号本人历史步频）；None 走默认 stride 模型。
+            pace_profile: 配速形态（shape/uniform/even_pace/positive/random/custom）。
         """
         self.base_analysis: TrackAnalysis = track_analysis
         self.analyzer: TrackAnalyzer = analyzer
@@ -72,6 +74,7 @@ class TrackGenerator:
         self.smooth_factor: float = smooth_factor
         self.enable_pace_fluctuation: bool = enable_pace_fluctuation
         self.enable_cadence: bool = enable_cadence
+        self.pace_profile: str = pace_profile
         self.cadence_anchor_spm: Optional[int] = cadence_anchor_spm
 
         # 基础轨迹（可能经过坐标修正）
@@ -424,8 +427,10 @@ class TrackGenerator:
         if (
             self._pace_fluctuator is None
             or self._pace_fluctuator.base_pace != base_pace_min_per_km
+            or self._pace_fluctuator.profile != self.pace_profile
         ):
-            self._pace_fluctuator = PaceFluctuator(base_pace_min_per_km)
+            self._pace_fluctuator = PaceFluctuator(
+                base_pace_min_per_km, profile=self.pace_profile)
 
         # 生成配速曲线
         pace_profile = self._pace_fluctuator.generate_pace_profile(

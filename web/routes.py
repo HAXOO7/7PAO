@@ -524,6 +524,7 @@ def _parse_generate_request(data: dict) -> GenerationConfig:
         "altitude_range": _parse_altitude_range(data.get("altitude_min"), data.get("altitude_max")),
         "ref_rrid": (data.get("ref_rrid") or "").strip(),
         "direct_submit": bool(data.get("direct_submit", False)),
+        "pace_profile": (data.get("pace_profile") or "shape").strip() or "shape",
     }
     if "track_id" in data:
         overrides["track_id"] = data["track_id"]
@@ -637,9 +638,12 @@ def generate_single():
             _dur_min = float(_dur_min)
             if _dur_min > 0 and distance > 0:
                 _pace = round(_dur_min / distance, 2)
-                config.min_pace = _pace
-                config.max_pace = _pace
-                config.enable_pace_fluctuation = False
+                # 固定「跑多久」只锁平均配速/总时长，不锁波动——围绕均值小幅波动，
+                # 由配速形态(pace_profile)决定每公里起伏，避免“阶段配速全一样/逐点恒定”
+                _spread = max(0.05, _pace * 0.035)
+                config.min_pace = round(_pace - _spread, 3)
+                config.max_pace = round(_pace + _spread, 3)
+                config.enable_pace_fluctuation = True
         else:
             # 每公里配速区间（最快~最慢 min/km）：填了则优先，区间内随机取一次配速
             _pmin = data.get("single_pace_min")
@@ -1020,12 +1024,15 @@ def direct_submit():
             "track_id": args.track,
             "device_preset": data.get("device_preset") or "android_redmi",
             "city": data.get("city") or "冰岛",
+            "pace_profile": data.get("pace_profile") or "shape",
         })
         if args.duration_min > 0:
             _pace = round(args.duration_min / distance, 2)
-            config.min_pace = _pace
-            config.max_pace = _pace
-            config.enable_pace_fluctuation = False
+            # 固定时长只锁均值/总时长，不锁波动；按配速形态保留每公里自然起伏
+            _spread = max(0.05, _pace * 0.035)
+            config.min_pace = round(_pace - _spread, 3)
+            config.max_pace = round(_pace + _spread, 3)
+            config.enable_pace_fluctuation = True
 
         from main import _build_track_for_check
         from src.generation_engine import GenerationEngine

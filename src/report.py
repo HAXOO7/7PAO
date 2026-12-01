@@ -87,6 +87,24 @@ def compute_report(data: ExportData, distance_km: float = None,
     if n and km > 0:
         full_km = int(km)
         paces = []
+        # 逐点时间戳（解析 ISO 时间）→ 用于算真实分段/累计用时（随配速起伏，而非恒 1000s）
+        def _pt_sec(idx):
+            t = tps[idx].time or ""
+            try:
+                _dt = datetime.fromisoformat(t.replace("Z", ""))
+                return _dt.timestamp()
+            except Exception:
+                return None
+        _t0 = _pt_sec(0) or 0.0
+        def _sec_at(idx):
+            s = _pt_sec(idx)
+            return (s - _t0) if s is not None else 0.0
+        # 每公里实际结束用时（秒）：取该段最后一个点的时间戳
+        def _km_end_sec(kidx):
+            hi_m = (kidx + 1) * 1000
+            idxs = [i for i in range(n)
+                    if (tps[i].distance_meters or 0) < hi_m]
+            return _sec_at(idxs[-1]) if idxs else (kidx + 1) * 1000.0
         for kidx in range(full_km + 1):
             lo_m = kidx * 1000
             hi_m = (kidx + 1) * 1000
@@ -102,9 +120,9 @@ def compute_report(data: ExportData, distance_km: float = None,
             v_avg = (sum(seg_spd) / len(seg_spd)) if seg_spd else 0
             seg_pace = (60.0 / v_avg) if v_avg > 0 else 0.0
             paces.append(seg_pace)
-            # 官方「每公里数据」列口径：分段用时 + 累计用时（min:ss，官方 1km 即 1000s）
-            seg_time_s = 1000.0 if kidx < full_km else km * 1000.0 - full_km * 1000.0
-            cum_time_s = (kidx + 1) * 1000.0
+            # 官方「每公里数据」列口径：分段用时 + 累计用时（min:ss，随配速起伏，非恒 1000s）
+            cum_time_s = _km_end_sec(kidx)
+            seg_time_s = cum_time_s - (_km_end_sec(kidx - 1) if kidx > 0 else 0.0)
             per_km.append({
                 "idx": kidx + 1,
                 "km": round(km - kidx, 2),
@@ -113,6 +131,7 @@ def compute_report(data: ExportData, distance_km: float = None,
                 "cum_time_str": seg_time_str(cum_time_s),
                 "pace": round(seg_pace, 2),
                 "pace_str": pace_str(seg_pace),
+                "pace_official": "%d'%02d\"" % (int(seg_pace), int(round((seg_pace - int(seg_pace)) * 60))) if seg_pace > 0 else "-",
                 "altitude": int(round(sum(seg_alt) / len(seg_alt))) if seg_alt else 0,
                 "cadence": int(round(sum(seg_cad) / len(seg_cad) * 2)) if seg_cad else 0,
                 "speed_bottom": round(min(seg_spd), 2) if seg_spd else 0,
@@ -134,7 +153,11 @@ def compute_report(data: ExportData, distance_km: float = None,
                 if a1 > a0:
                     up += int(a1 - a0)
             seg_ascent_list.append(up)
-        ascent_split = " ".join(str(x) for x in seg_ascent_list)
+        # 分段爬升规整展示：每公里一段，逗号分隔 + 单位 m（避免 "5 5 6 3 2" 乱数字）
+        if seg_ascent_list:
+            ascent_split = ",".join(str(x) for x in seg_ascent_list) + " m"
+        else:
+            ascent_split = "0 m"
     else:
         pace_range_str = "-"
         ascent_split = "0"
@@ -273,8 +296,12 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
         is_partial = s2.get("km_str", "1.00") != "1.00"
         # 末尾不足 1 公里的残段高亮（对齐官方绿色残段行）
         cls = ' class="km-partial"' if is_partial else ""
-        row = "<tr%s><td>{idx}</td><td>{km_str}</td><td>{seg_time_str}</td>" \
-              "<td>{cum_time_str}</td><td>{pace_str}</td></tr>"
+        # 官方口径：# 列（残段显示 🚀）/ 公里 / 分段用时 / 累计用时 / 配速（7'03" 单引号）
+        hash_cell = ('<td><span class="rocket">🚀</span> {idx}</td>' if is_partial
+                     else '<td>{idx}</td>')
+        row = "<tr%s>" + hash_cell + \
+              "<td>{km_str}</td><td>{seg_time_str}</td>" \
+              "<td>{cum_time_str}</td><td>{pace_official}</td></tr>"
         per_km_rows.append((row % cls).format(**s2))
     per_km_html = "\n".join(per_km_rows)
     pace_range_html = esc(rep.get("pace_range_str", "-"))
@@ -308,12 +335,14 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
     td{font-family:'JetBrains Mono',monospace;font-size:12px;padding:6px 8px;border-bottom:1px solid #1E242E}
     h2{font-size:13px;color:#3B5BD7;margin:20px 0 6px}
     tr.km-partial td{color:#2F9E6F;font-weight:700}
+    td .rocket{font-size:14px;margin-right:2px}
     .scroll{max-height:340px;overflow:auto;border:1px solid #2A3140;border-radius:6px}
     details.drill{margin-top:18px;border:1px solid #2A3140;border-radius:6px;background:#161B22}
     details.drill summary{cursor:pointer;padding:12px 14px;font-weight:700;color:#3B5BD7;list-style:none}
     details.drill summary::-webkit-details-marker{display:none}
-    details.drill summary::before{content:"\25B8 ";color:#5C6577}
-    details.drill[open] summary::before{content:"\25BE "}
+    /* 用 HTML 三角字符代替 CSS content，避免 WebView 把 \25B8/\25BE 渲成乱码方块 */
+    details.drill summary .tri{color:#5C6577;display:inline-block;width:14px}
+    details.drill[open] summary .tri{transform:rotate(90deg)}
     .drill-body{padding:0 14px 14px}
     .chart{margin-top:10px;background:#0E1116;border:1px solid #1E242E;border-radius:6px;padding:10px}
     .chart svg{display:block}
@@ -356,7 +385,7 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
   <div>分段爬升 <b>%s</b></div>
 </div>
 
-<details class="drill"><summary>详细数据（逐点海拔 / 配速 / 步频 / 曲线）</summary><div class="drill-body">
+<details class="drill" id="drill-detail"><summary><span class="tri">▸</span>详细数据（逐点海拔 / 配速 / 步频 / 曲线）</summary><div class="drill-body">
 <h2>逐点曲线（速度 + 步频 + 海拔）</h2>
 %s
 <h2>逐点明细（全量 %d 行）</h2>

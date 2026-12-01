@@ -252,6 +252,12 @@ class GenerationConfig:
     # 固定跑步时长（分钟）；>0 时时长以此为准（结束时间=开始+该时长），
     # 配速由 距离/时长 反推；=0（默认）则按 min/max 配速随机推时长。
     fixed_duration_min: float = 0.0
+    # 配速形态（pace_profile）：控制每公里配速的“曲线形状”。
+    # "shape"=起跑快·中段稳·较后慢·末段冲一小段（默认，对齐真人节奏/官方每公里数据）
+    # "uniform"=全程均匀  "even_pace"=负分割（越跑越快）  "positive"=正分割（越跑越慢）
+    # "random"=纯随机波动（保留原随机，不做固定形态）  "custom"=用户自定义区间权重
+    # 不选/留空默认 shape。核心：避免“阶段配速全一样”的假数据，同时仍可切换形态。
+    pace_profile: str = "shape"
     # 生成本地完整 HTML 报告（总信息+阶段配速+步频，可直接对照官方）
     create_report: bool = False
     open_report: bool = False

@@ -122,12 +122,13 @@ class GenerationEngine:
 
         if duration_min and duration_min > 0:
             import random
-            # 总公里数模式：按总目标配速反推，锁配速区间
+            # 总公里数模式：按总目标配速反推均值；保留波动（每公里自然起伏），不锁死
             p = round(duration_min / (total_km / max((end_date - start_date).days, 1)), 2)
-            config.min_pace = p
-            config.max_pace = p
-            config.enable_pace_fluctuation = False
-            logger.info("总公里数时长模式：duration_min=%s → 配速 %.2f", duration_min, p)
+            spread = max(0.05, p * 0.035)
+            config.min_pace = round(p - spread, 3)
+            config.max_pace = round(p + spread, 3)
+            config.enable_pace_fluctuation = True
+            logger.info("总公里数时长模式：duration_min=%s → 平均配速 %.2f ± %.2f", duration_min, p, spread)
 
         planner = TotalKmPlanner(config)
         running_plan = planner.plan(start_date, end_date, total_km)
@@ -230,6 +231,7 @@ class GenerationEngine:
             enable_pace_fluctuation=config.enable_pace_fluctuation,
             enable_cadence=config.enable_cadence,
             altitude_range=getattr(config, "altitude_range", None),
+            pace_profile=getattr(config, "pace_profile", "shape"),
         )
 
         for plan in plans:
@@ -301,9 +303,17 @@ class GenerationEngine:
         duration = calculate_duration(distance_km, pace)
         # 固定时长优先：给了 --duration-min 就用 距离/时长 反推配速与时长，
         # 结束时间 = 开始时间 + duration（用户只设开始时间 + 跑多久）。
+        # 关键：固定时长只锁“平均配速/总时长”，不锁波动——每公里仍带自然起伏，
+        # 避免“阶段配速全一样 / 逐点速度恒定”的假数据（对齐官方每公里数据）。
         if config.fixed_duration_min > 0:
             duration = config.fixed_duration_min * 60.0
-            pace = (duration / 60.0) / max(distance_km, 1e-6)  # min/km
+            mean_pace = (duration / 60.0) / max(distance_km, 1e-6)  # min/km
+            pace = mean_pace
+            # 围绕均值小幅波动（±3.5%），保证每公里配速/逐点速度有起伏但均值不变
+            spread = max(0.05, mean_pace * 0.035)
+            config.min_pace = round(mean_pace - spread, 3)
+            config.max_pace = round(mean_pace + spread, 3)
+            config.enable_pace_fluctuation = True
         start_time = generate_start_time(
             plan.date,
             (config.start_time_min, config.start_time_max),
