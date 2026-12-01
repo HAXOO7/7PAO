@@ -87,6 +87,7 @@ def compute_report(data: ExportData, distance_km: float = None,
     if n and km > 0:
         full_km = int(km)
         paces = []
+        _full_paces = []
         # 逐点时间戳（解析 ISO 时间）→ 用于算真实分段/累计用时（随配速起伏，而非恒 1000s）
         def _pt_sec(idx):
             t = tps[idx].time or ""
@@ -117,12 +118,19 @@ def compute_report(data: ExportData, distance_km: float = None,
             seg_spd = [tps[i].speed or 0 for i in seg_idx]
             seg_alt = [tps[i].altitude or 0 for i in seg_idx]
             seg_cad = [tps[i].run_cadence or 0 for i in seg_idx]
-            v_avg = (sum(seg_spd) / len(seg_spd)) if seg_spd else 0
-            seg_pace = (60.0 / v_avg) if v_avg > 0 else 0.0
-            paces.append(seg_pace)
             # 官方「每公里数据」列口径：分段用时 + 累计用时（min:ss，随配速起伏，非恒 1000s）
             cum_time_s = _km_end_sec(kidx)
             seg_time_s = cum_time_s - (_km_end_sec(kidx - 1) if kidx > 0 else 0.0)
+            # 关键：分段配速用“实际分段用时/公里”反推（与总配速同口径，避免逐点 speed
+            # 字段被波动拉偏导致 32'/km 与总配速 9'/km 对不上）；零头行距离=km-full_km。
+            seg_km = km - full_km if kidx == full_km else 1.0
+            if seg_time_s > 0 and seg_km > 0:
+                seg_pace = (seg_time_s / 60.0) / seg_km
+            else:
+                seg_pace = 0.0
+            paces.append(seg_pace)
+            if kidx < full_km:
+                _full_paces.append(seg_pace)
             per_km.append({
                 "idx": kidx + 1,
                 "km": round(km - kidx, 2),
@@ -137,9 +145,13 @@ def compute_report(data: ExportData, distance_km: float = None,
                 "speed_bottom": round(min(seg_spd), 2) if seg_spd else 0,
                 "speed_top": round(max(seg_spd), 2) if seg_spd else 0,
             })
-        p_lo = min(paces) if paces else 0.0
-        p_hi = max(paces) if paces else 0.0
-        pace_range_str = "%s ~ %s /km" % (pace_str(p_lo), pace_str(p_hi))
+        # 分段配速区间：只算完整公里（排除 🚀 零头行），用官方 X'XX" 单引号口径
+        _rng = _full_paces if _full_paces else paces
+        p_lo = min(_rng) if _rng else 0.0
+        p_hi = max(_rng) if _rng else 0.0
+        def _off(p):
+            return ("%d'%02d\"" % (int(p), int(round((p - int(p)) * 60)))) if p > 0 else "-"
+        pace_range_str = "%s ~ %s /km" % (_off(p_lo), _off(p_hi))
         # 分段爬升：每公里累计爬升（与总爬升同口径，分段展示）
         seg_ascent_list = []
         for kidx in range(full_km):
@@ -190,6 +202,7 @@ def compute_report(data: ExportData, distance_km: float = None,
         "total_steps": total_steps,
         "avg_pace": pace,
         "avg_pace_str": pace_str(pace),
+                "avg_pace_official": "%d'%02d\"" % (int(pace), int(round((pace - int(pace)) * 60))) if pace > 0 else "-",
         "avg_cadence": avg_step_freq,
         "ascent": ascent,
         "speed_bottom": speed_bottom,
@@ -221,7 +234,7 @@ def render_terminal(rep: dict, max_stages: int = 60) -> str:
     L.append("功率        %s W（官方 %s）" % (
         rep.get("avg_power", "-"), rep.get("official_power", 0)))
     L.append("步数        %s" % rep.get("total_steps", 0))
-    L.append("平均配速    %s /km" % rep.get("avg_pace_str", "-"))
+    L.append("平均配速    %s /km" % rep.get("avg_pace_official", rep.get("avg_pace_str", "-")))
     L.append("平均步频    %s spm（总）" % rep.get("avg_cadence", 0))
     L.append("爬升        %s m" % rep.get("ascent", 0))
     L.append("速度区间    %.2f ~ %.2f m/s" % (
@@ -354,7 +367,7 @@ def render_html(rep: dict, filepath_hint: str = "") -> str:
     cards = [
         ("距离", "%s km" % rep["distance_km"]),
         ("时长", rep["duration_str"]),
-        ("配速", "%s /km" % rep["avg_pace_str"]),
+        ("配速", rep.get("avg_pace_official", rep["avg_pace_str"]) + " /km"),
         ("卡路里(官方)", "%d kcal" % rep["official_kcal"]),
         ("功率", "%d W" % rep["official_power"]),
         ("步数", str(rep["total_steps"])),

@@ -1339,6 +1339,14 @@ async function initObserve() {
     document.getElementById('obs-rank-refresh').addEventListener('click', obsLoadRank);
     document.getElementById('obs-cheat-refresh').addEventListener('click', obsLoadCheat);
     document.getElementById('obs-log-refresh').addEventListener('click', obsLoadLog);
+    // 设备信息 tab：打开时拉当前设备身份 + 预填外壳/随机/应用/恢复默认/识别
+    document.querySelectorAll('.obs-tab[data-obs="device"]').forEach(tab => {
+        tab.addEventListener('click', () => { loadDeviceInfo(); });
+    });
+    if (document.getElementById('dev-random-btn')) document.getElementById('dev-random-btn').addEventListener('click', devRandomize);
+    if (document.getElementById('dev-apply-btn')) document.getElementById('dev-apply-btn').addEventListener('click', devApplyShell);
+    if (document.getElementById('dev-reset-btn')) document.getElementById('dev-reset-btn').addEventListener('click', devResetDefaults);
+    if (document.getElementById('dev-detect-btn')) document.getElementById('dev-detect-btn').addEventListener('click', devDetectReal);
 
     // 恢复已存凭据
     const c = obsCreds();
@@ -1466,6 +1474,105 @@ async function obsLoadLog() {
     } catch (e) {
         body.innerHTML = '<span class="obs-logline err">日志拉取失败：' + escapeHtml(e.message) + '</span>';
     }
+}
+
+// ---- 设备信息 tab（对齐 Neko「设备信息」：集中管设备指纹 · UUID 恒定）----
+let _devLoaded = false;
+async function loadDeviceInfo() {
+    const presetSel = document.getElementById('dev-preset');
+    if (presetSel && presetSel.options.length <= 1) {
+        try {
+            const d = await obsFetch('/api/device-info');
+            ['android_redmi','ios_iphone15','ios_iphone14','ios_iphone13mini','android_xiaomi13','android_oppo']
+                .filter(n => (d.presets || []).includes(n))
+                .forEach(n => {
+                    const o = document.createElement('option');
+                    o.value = n;
+                    o.textContent = n.replace(/^android_/,'Android · ').replace(/^ios_iphone/,'iOS · iPhone ');
+                    presetSel.appendChild(o);
+                });
+            const o = document.createElement('option'); o.value='custom'; o.textContent='自定义外壳（手输）'; presetSel.appendChild(o);
+            presetSel.value = d.default_preset || 'android_redmi';
+            if (document.getElementById('dev-device-id')) document.getElementById('dev-device-id').textContent = (d.device_id||'').slice(0,8) + '…';
+            if (document.getElementById('dev-device-file')) document.getElementById('dev-device-file').textContent = d.device_id_file || '';
+            if (document.getElementById('dev-ledger')) document.getElementById('dev-ledger').textContent = d.ledger_dir || '';
+            _devLoaded = true;
+        } catch (e) { /* 静默 */ }
+    }
+}
+function _devPlatform() {
+    const r = document.querySelector('input[name="dev-platform"]:checked');
+    return r ? r.value : 'android';
+}
+async function devRandomize() {
+    const resEl = document.getElementById('dev-detect-result');
+    try {
+        const d = await obsFetch('/api/device-info/random', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ platform: _devPlatform() }) });
+        if (d.model) {
+            document.getElementById('dev-shell-model').value = d.model;
+            document.getElementById('dev-shell-brand').value = d.brand || '';
+            document.getElementById('dev-shell-osver').value = d.os_version || '';
+            document.getElementById('dev-shell-ppixel').value = d.physic_pixel || '';
+            document.getElementById('dev-shell-lpixel').value = d.logic_pixel || '';
+            document.getElementById('dev-preset').value = 'custom';
+        }
+        if (resEl) resEl.textContent = d.note || '已随机';
+    } catch (e) { if (resEl) resEl.textContent = '× ' + e.message; }
+}
+// 把设备信息栏的外壳/城市/海拔/参考/形态回填到「生成表单」single 区，供 A/B/C/D 复用
+function _devSyncToForm() {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    const custom = (document.getElementById('dev-preset')||{}).value === 'custom';
+    set('single-device-preset', custom ? 'custom' : ((document.getElementById('dev-preset')||{}).value || 'android_redmi'));
+    if (custom) {
+        set('single-device-os', _devPlatform());
+        set('single-device-model', document.getElementById('dev-shell-model').value);
+        set('single-device-brand', document.getElementById('dev-shell-brand').value);
+        const osver = document.getElementById('dev-shell-osver').value;
+        if (osver) set('single-device-osver', osver);
+        const pp = document.getElementById('dev-shell-ppixel').value; if (pp) set('single-device-ppixel', pp);
+        const lp = document.getElementById('dev-shell-lpixel').value; if (lp) set('single-device-lpixel', lp);
+    }
+    // 城市/海拔/参考/形态保持生成表单原值（本栏为展示+外壳管理）
+}
+async function devApplyShell() {
+    _devSyncToForm();
+    const resEl = document.getElementById('dev-detect-result');
+    if (resEl) resEl.textContent = '√ 外壳已应用到生成表单（A·B·C·D 复用，UUID 不变）';
+}
+// 一键恢复默认：外壳=android_redmi、城市=冰岛、海拔=留空自动、参考=自动、形态=shape、输出=FIT
+function devResetDefaults() {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    set('single-device-preset', 'android_redmi');
+    set('single-device-custom', '');
+    set('single-city', '冰岛');
+    set('single-alt-min', ''); set('single-alt-max', '');
+    set('single-ref', '');
+    set('single-pace-profile', 'shape');
+    set('single-output-format', 'fit');
+    const p = document.getElementById('dev-preset'); if (p) p.value = 'android_redmi';
+    ['dev-shell-model','dev-shell-brand','dev-shell-osver','dev-shell-ppixel','dev-shell-lpixel'].forEach(id => set(id, ''));
+    _devSyncToForm();
+    const resEl = document.getElementById('dev-detect-result');
+    if (resEl) resEl.textContent = '√ 已恢复默认（Android·红米 / 冰岛 / 海拔自动 / 参考自动 / 前快中慢末冲 / FIT）';
+}
+async function devDetectReal() {
+    const resEl = document.getElementById('dev-detect-result');
+    const c = (typeof obsCreds === 'function') ? obsCreds() : { phone:'', password:'' };
+    if (!c.phone) { if (resEl) resEl.textContent = '请先在顶部登录账号'; return; }
+    if (resEl) resEl.textContent = '识别中…';
+    try {
+        const d = await obsFetch('/api/detect-device?phone=' + encodeURIComponent(c.phone) + '&password=' + encodeURIComponent(c.password || '') );
+        if (d.ok && d.count > 0) {
+            const dev = d.devices[0];
+            const custom = document.getElementById('single-device-custom'); if (custom) custom.value = dev.device_id || '';
+            if (resEl) resEl.textContent = '√ 识别到 ' + d.count + ' 台设备：' + (dev.device_name||dev.device_id||'') + '（已填入自定义 device_id）';
+        } else if (d.ok) {
+            if (resEl) resEl.textContent = '已登录，但未拉到设备列表（接口不可用或无设备）';
+        } else {
+            if (resEl) resEl.textContent = '× ' + (d.error || '识别失败');
+        }
+    } catch (e) { if (resEl) resEl.textContent = '× ' + e.message; }
 }
 
 // ---- helpers ----

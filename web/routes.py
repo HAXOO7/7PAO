@@ -165,6 +165,8 @@ def create_app() -> Flask:
     app.add_url_rule("/api/report/<job_id>", "get_report", get_report, methods=["GET"])
     app.add_url_rule("/api/submit", "direct_submit", direct_submit, methods=["POST"])
     app.add_url_rule("/api/detect-device", "detect_device", detect_device, methods=["GET"])
+    app.add_url_rule("/api/device-info", "device_info", device_info, methods=["GET"])
+    app.add_url_rule("/api/device-info/random", "device_info_random", device_info_random, methods=["POST"])
 
     _install_security(app)
 
@@ -962,6 +964,68 @@ def detect_device():
     except Exception as e:  # noqa: BLE001
         logger.error("detect_device 失败: %s", e, exc_info=True)
         return jsonify({"ok": False, "error": str(e)}), 500
+
+
+# ── 设备信息页（对齐 Neko「设备信息」tab：集中管设备指纹，UUID 恒定复用）──
+# 机型/系统随机池（稳定常见真机口径）
+_DEV_IOS_OS = ["17.0", "17.5", "18.1", "18.2"]
+_DEV_IOS_MODEL = ["iPhone", "iPhone 15", "iPhone 14", "iPhone 13 mini"]
+_DEV_ANDROID_OS = ["12", "13", "14", "15"]
+_DEV_ANDROID_MODEL = ["22081212C", "OPPO A96", "Xiaomi 13", "Redmi K60", "HUAWEI Mate 40", "vivo V2309A"]
+
+
+def device_info():
+    """GET /api/device-info：当前设备身份信息（只读展示 + 可选外壳）。
+    返回 device_id（持久化 UUID）、外壳预设列表、默认城市/海拔、台账路径。"""
+    import os as _os
+    from src.submit import PRESETS, list_presets, get_preset
+    from src.submit.client import DeviceProfile
+    prof = DeviceProfile()
+    home = _os.path.join(_os.path.expanduser("~"), ".codex007")
+    default = get_preset("android_redmi")
+    return jsonify({
+        "ok": True,
+        "device_id": prof.device_id,
+        "device_id_file": _os.path.join(home, ".codex007-device-id"),
+        "ledger_dir": _os.path.join(home, "submissions"),
+        "default_city": "冰岛",
+        "presets": list_presets(),
+        "default_preset": "android_redmi",
+        "default_shell": {
+            "platform": default.platform, "model": default.device_name,
+            "os_version": default.os_version, "physic_pixel": default.physic_pixel,
+            "logic_pixel": default.logic_pixel, "cpu_model": default.cpu_model,
+        },
+    })
+
+
+def device_info_random():
+    """POST /api/device-info/random：整套随机（Neko randomize）——按平台随机一套稳定外壳。
+    返回外壳 spec（前端回填到表单）；实际生效仍走「保存/应用」，UUID 保持不变。"""
+    import random as _rnd
+    from src.submit import build_shell
+    data = request.get_json(silent=True) or {}
+    plat = (data.get("platform") or "android").lower()
+    is_ios = plat.startswith("ios") or plat == "iphone"
+    if is_ios:
+        model = _rnd.choice(_DEV_IOS_MODEL)
+        osv = _rnd.choice(_DEV_IOS_OS)
+        brand = "Apple"
+        pp, lp, cpu = "1179x2556", "393x873", "arm64e"
+    else:
+        model = _rnd.choice(_DEV_ANDROID_MODEL)
+        osv = _rnd.choice(_DEV_ANDROID_OS)
+        brand = "Android"
+        pp, lp, cpu = "1080x2400", "393x873", "arm64-v8a"
+    shell = build_shell(platform=plat, model=model, brand=brand, os_version=osv,
+                       physic_pixel=pp, logic_pixel=lp, cpu_model=cpu)
+    return jsonify({
+        "ok": True,
+        "platform": plat, "model": model, "brand": brand, "os_version": osv,
+        "physic_pixel": pp, "logic_pixel": lp, "cpu_model": cpu,
+        "device_name": shell.device_name, "user_agent": shell.user_agent,
+        "note": "已生成随机外壳（UUID 不变，保存/应用后才生效）",
+    })
 
 
 def direct_submit():

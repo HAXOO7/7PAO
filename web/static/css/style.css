@@ -985,3 +985,15 @@ button { font-family: inherit; }
 .shell-grid select,.shell-grid input{width:100%;padding:6px 8px;background:#0E1116;border:1px solid #2A3140;
    border-radius:6px;color:#E6EAF2;font-size:12px;font-family:ui-monospace,'JetBrains Mono',monospace}
 .field-hint{font-size:11px;color:#5C6577;margin-top:6px;line-height:1.4}
+
+/* 设备信息 tab：平台单选 + 预设 + 外壳网格 + 只读信息行 */
+.dev-platform-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.dev-radio{font-size:13px;color:#E6EAF2;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.dev-radio input{accent-color:var(--accent)}
+.dev-radio + .dev-radio{margin-left:6px}
+#obs-device .about-rows{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;font-size:12px}
+#obs-device .about-rows > div{display:flex;justify-content:space-between;gap:10px}
+#obs-device .about-rows > div > span{color:#5C6577}
+#obs-device .about-rows > div > b,#obs-device .about-rows > div > .mono-tag{color:#E6EAF2;font-weight:600;text-align:right}
+#obs-device .dev-detect-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#obs-device .dev-detect-result{font-size:12px;color:#5C6577}

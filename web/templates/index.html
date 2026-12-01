@@ -46,6 +46,7 @@
                     <button type="button" class="obs-tab" data-obs="rank">排行</button>
                     <button type="button" class="obs-tab" data-obs="cheat">违规</button>
                     <button type="button" class="obs-tab" data-obs="log">日志</button>
+                    <button type="button" class="obs-tab" data-obs="device">设备信息</button>
                     <button type="button" class="obs-tab" data-obs="about">关于</button>
                 </div>
 
@@ -88,6 +89,46 @@
                 <div id="obs-cheat" class="obs-view" hidden>
                     <div class="obs-toolbar"><button type="button" id="obs-cheat-refresh" class="btn btn-secondary btn-sm">违规自查</button></div>
                     <div id="obs-cheat-body" class="obs-cheat"><div class="obs-empty">登录后可自查</div></div>
+                </div>
+
+                <div id="obs-device" class="obs-view" hidden>
+                    <div class="obs-toolbar">
+                        <button type="button" id="dev-random-btn" class="btn btn-secondary btn-sm">整套随机</button>
+                        <button type="button" id="dev-apply-btn" class="btn btn-primary btn-sm">应用外壳</button>
+                        <button type="button" id="dev-reset-btn" class="btn btn-secondary btn-sm">一键恢复默认</button>
+                        <span class="obs-hint">外壳/城市/海拔/参考/配速形态 应用到所有 A·B·C·D 模式 · UUID 恒定</span>
+                    </div>
+                    <div class="about-card">
+                        <div class="about-rows">
+                            <div><span>当前 device_id</span><b id="dev-device-id" class="mono-tag">…</b></div>
+                            <div><span>指纹文件</span><b id="dev-device-file" class="mono-tag">~/.codex007/.codex007-device-id</b></div>
+                            <div><span>提交台账</span><b id="dev-ledger" class="mono-tag">~/.codex007/submissions/</b></div>
+                        </div>
+                        <div class="about-name" style="font-size:12px;margin:12px 0 6px">设备外壳（提交用）</div>
+                        <div class="dev-platform-row">
+                            <label class="dev-radio"><input type="radio" name="dev-platform" value="android" checked> Android</label>
+                            <label class="dev-radio"><input type="radio" name="dev-platform" value="ios"> iOS</label>
+                            <select id="dev-preset" class="obs-field"></select>
+                        </div>
+                        <div class="shell-grid" id="dev-shell-grid">
+                            <input type="text" id="dev-shell-model" class="obs-field" placeholder="机型 如 Xiaomi 13">
+                            <input type="text" id="dev-shell-brand" class="obs-field" placeholder="品牌 如 小米">
+                            <input type="text" id="dev-shell-osver" class="obs-field" placeholder="系统版本 如 14 / 18.1">
+                            <input type="text" id="dev-shell-ppixel" class="obs-field" placeholder="物理像素 如 1080x2400（可留空）">
+                            <input type="text" id="dev-shell-lpixel" class="obs-field" placeholder="逻辑像素 如 393x873（可留空）">
+                        </div>
+                        <div class="about-rows">
+                            <div><span>城市（异地锚点）</span><b id="dev-city" class="mono-tag">冰岛</b></div>
+                            <div><span>海拔参数</span><b id="dev-alt" class="mono-tag">自动缓坡（92~108m）</b></div>
+                            <div><span>参考记录</span><b id="dev-ref" class="mono-tag">自动（达标）</b></div>
+                            <div><span>配速形态</span><b id="dev-pace-profile" class="mono-tag">前快·中慢·末冲</b></div>
+                            <div><span>输出格式</span><b id="dev-outfmt" class="mono-tag">FIT</b></div>
+                        </div>
+                    </div>
+                    <div id="dev-detect-row" class="dev-detect-row" style="margin-top:10px">
+                        <button type="button" id="dev-detect-btn" class="btn btn-secondary btn-sm">识别我的真机（需登录）</button>
+                        <span id="dev-detect-result" class="dev-detect-result"></span>
+                    </div>
                 </div>
 
                 <div id="obs-about" class="obs-view about-view" hidden>

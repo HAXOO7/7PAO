@@ -19,7 +19,7 @@ from .login import login as platform_login
 from . import obs, geetest, sign, kdf, envelope, gates, submit_body, textlog
 from . import reference
 from .gates import GateReport, run_all_gates
-from .device_profiles import build_shell, PRESETS, get_preset
+from .device_profiles import build_shell, PRESETS, get_preset, list_presets
 from .submit_body import build_body, SubmitBodyParams, official_kcal, avg_power, total_ascent
 from .reference import (ReferenceRecord, ReferenceAnchor, auto_reference,
                        manual_reference, fetch_record_list, build_anchor)
@@ -40,5 +40,5 @@ __all__ = [
     "auto_reference", "manual_reference", "fetch_record_list", "build_anchor",
     "RecordRow", "fetch_records", "fetch_detail",
     "records", "observe", "fetch_semester", "fetch_rank",
-    "build_shell", "PRESETS", "get_preset",
+    "build_shell", "PRESETS", "get_preset", "list_presets",
 ]
