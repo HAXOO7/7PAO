@@ -14,7 +14,7 @@
     <header class="topbar">
         <!-- 应用图标点击跳转 GitHub 主页；target=_blank 在桌面版（WebView2）
              落到系统默认浏览器打开，不劫持应用窗口 -->
-        <a class="app-icon-link" href="https://github.com/EmberCollective/CampusRunning" target="_blank" rel="noopener" title="上游项目主页">
+        <a class="app-icon-link" href="https://github.com/HAXOO7/7PAO" target="_blank" rel="noopener" title="GitHub 项目主页">
             <img class="app-icon" src="/static/img/app-icon.png" alt="codex007图标">
         </a>
         <h1>codex007</h1>
@@ -117,12 +117,29 @@
                             <input type="text" id="dev-shell-ppixel" class="obs-field" placeholder="物理像素 如 1080x2400（可留空）">
                             <input type="text" id="dev-shell-lpixel" class="obs-field" placeholder="逻辑像素 如 393x873（可留空）">
                         </div>
-                        <div class="about-rows">
-                            <div><span>城市（异地锚点）</span><b id="dev-city" class="mono-tag">冰岛</b></div>
-                            <div><span>海拔参数</span><b id="dev-alt" class="mono-tag">自动缓坡（92~108m）</b></div>
-                            <div><span>参考记录</span><b id="dev-ref" class="mono-tag">自动（达标）</b></div>
-                            <div><span>配速形态</span><b id="dev-pace-profile" class="mono-tag">前快·中慢·末冲</b></div>
-                            <div><span>输出格式</span><b id="dev-outfmt" class="mono-tag">FIT</b></div>
+                        <!-- B1：城市/海拔/参考/配速形态/输出 全部可编辑，保存进全局 device_profile.json，A/B/C/D 共用 -->
+                        <div class="dev-cfg-grid">
+                            <div class="dev-cfg-row"><label>城市（异地锚点）</label><input type="text" id="dev-city" class="obs-field" value="冰岛" placeholder="冰岛"></div>
+                            <div class="dev-cfg-row"><label>海拔参数（留空自动）</label>
+                                <div class="alt-row"><input type="number" id="dev-alt-min" class="obs-field" placeholder="92"><span>~</span><input type="number" id="dev-alt-max" class="obs-field" placeholder="108"></div>
+                            </div>
+                            <div class="dev-cfg-row"><label>参考记录 rrid（留空自动达标）</label><input type="text" id="dev-ref" class="obs-field" placeholder="留空自动"></div>
+                            <div class="dev-cfg-row"><label>配速形态（每公里起伏）</label>
+                                <select id="dev-pace-profile" class="obs-field">
+                                    <option value="shape" selected>前快·中慢·末冲（默认）</option>
+                                    <option value="uniform">全程均匀</option>
+                                    <option value="even_pace">负分割（越跑越快）</option>
+                                    <option value="positive">正分割（越跑越慢）</option>
+                                    <option value="random">纯随机波动</option>
+                                </select>
+                            </div>
+                            <div class="dev-cfg-row"><label>输出格式</label>
+                                <select id="dev-outfmt" class="obs-field"><option value="fit" selected>FIT</option><option value="tcx">TCX</option></select>
+                            </div>
+                        </div>
+                        <div class="dev-detect-row" style="margin-top:8px">
+                            <button type="button" id="dev-save-profile-btn" class="btn btn-primary btn-sm">保存全局配置（A/B/C/D 共用）</button>
+                            <span id="dev-save-result" class="dev-detect-result"></span>
                         </div>
                     </div>
                     <div id="dev-detect-row" class="dev-detect-row" style="margin-top:10px">
@@ -137,13 +154,15 @@
                         <div class="about-ver mono-tag">v<span id="about-version">…</span></div>
                         <div class="about-rows">
                             <div><span>仓库</span><a href="https://github.com/HAXOO7/7PAO" target="_blank" rel="noopener">github.com/HAXOO7/7PAO</a></div>
-                            <div><span>上游</span><a href="https://github.com/EmberCollective/CampusRunning" target="_blank" rel="noopener">EmberCollective/CampusRunning</a></div>
                             <div><span>运行环境</span><b>Windows 桌面版（WebView2）</b></div>
                         </div>
                         <div class="about-rows">
                             <div><span>设备指纹</span><b>~/.codex007/.codex007-device-id-＜sha8＞</b></div>
                             <div><span>提交台账</span><b>~/.codex007/submissions/＜uid＞.jsonl</b></div>
                             <div><span>生成产物</span><b>output/</b></div>
+                        </div>
+                        <div class="about-rows">
+                            <div><span>联系群</span><b>QQ 群 <b style="color:#E6EAF2">1136069470</b></b></div>
                         </div>
                         <div class="about-note">仅自用 · 账号风险自担 · 数据本地生成，上传前八类自检</div>
                     </div>

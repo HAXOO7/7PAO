@@ -1367,6 +1367,7 @@ async function initObserve() {
     if (document.getElementById('dev-apply-btn')) document.getElementById('dev-apply-btn').addEventListener('click', devApplyShell);
     if (document.getElementById('dev-reset-btn')) document.getElementById('dev-reset-btn').addEventListener('click', devResetDefaults);
     if (document.getElementById('dev-detect-btn')) document.getElementById('dev-detect-btn').addEventListener('click', devDetectReal);
+    if (document.getElementById('dev-save-profile-btn')) document.getElementById('dev-save-profile-btn').addEventListener('click', devSaveProfile);
 
     // 恢复已存凭据
     const c = obsCreds();
@@ -1512,13 +1513,72 @@ async function loadDeviceInfo() {
                     presetSel.appendChild(o);
                 });
             const o = document.createElement('option'); o.value='custom'; o.textContent='自定义外壳（手输）'; presetSel.appendChild(o);
-            presetSel.value = d.default_preset || 'android_redmi';
-            if (document.getElementById('dev-device-id')) document.getElementById('dev-device-id').textContent = (d.device_id||'').slice(0,8) + '…';
-            if (document.getElementById('dev-device-file')) document.getElementById('dev-device-file').textContent = d.device_id_file || '';
             if (document.getElementById('dev-ledger')) document.getElementById('dev-ledger').textContent = d.ledger_dir || '';
             _devLoaded = true;
         } catch (e) { /* 静默 */ }
     }
+    // B1：拉全局设备配置回填（外壳/城市/海拔/参考/形态/输出）+ E1：账号 scope device_id
+    try {
+        const c = (typeof obsCreds === 'function') ? obsCreds() : { phone: '' };
+        const q = c.phone ? ('?phone=' + encodeURIComponent(c.phone)) : '';
+        const p = await obsFetch('/api/device-profile' + q);
+        const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
+        const custom = p.device_preset === 'custom';
+        set('dev-preset', custom ? 'custom' : (p.device_preset || 'android_redmi'));
+        set('dev-shell-model', p.shell_model || '');
+        set('dev-shell-brand', p.shell_brand || '');
+        set('dev-shell-osver', p.shell_osver || '');
+        set('dev-shell-ppixel', p.shell_ppixel || '');
+        set('dev-shell-lpixel', p.shell_lpixel || '');
+        set('dev-city', p.city || '冰岛');
+        set('dev-alt-min', p.altitude_min || '');
+        set('dev-alt-max', p.altitude_max || '');
+        set('dev-ref', p.ref_rrid || '');
+        set('dev-pace-profile', p.pace_profile || 'shape');
+        set('dev-outfmt', p.output_format || 'fit');
+        // E1：设备 id 跟当前登录账号走（没登录=全局默认）
+        const didEl = document.getElementById('dev-device-id');
+        if (didEl) {
+            const did = p.device_id_account || (p.device_id || '');
+            didEl.textContent = (did || '').slice(0, 8) + '…' + (c.phone ? '（账号 ' + c.phone.slice(0,3) + '）' : '（默认）');
+        }
+        const fileEl = document.getElementById('dev-device-file');
+        if (fileEl) fileEl.textContent = c.phone ? ('~/.codex007/.codex007-device-id-<sha8>(' + c.phone.slice(0,3) + '…)') : ('~/.codex007/.codex007-device-id');
+    } catch (e) { /* 静默 */ }
+}
+// 收集设备 tab 当前编辑值 → 发往后端保存全局配置
+function _devCollectProfile() {
+    const gv = (id) => { const el = document.getElementById(id); return el ? (el.value || '').trim() : ''; };
+    const plat = _devPlatform();
+    const preset = gv('dev-preset') || 'android_redmi';
+    const custom = preset === 'custom';
+    return {
+        platform: plat,
+        device_preset: preset,
+        device_custom: gv('dev-device-custom') || gv('single-device-custom'),
+        shell_model: custom ? gv('dev-shell-model') : '',
+        shell_brand: custom ? gv('dev-shell-brand') : '',
+        shell_osver: custom ? gv('dev-shell-osver') : '',
+        shell_ppixel: custom ? gv('dev-shell-ppixel') : '',
+        shell_lpixel: custom ? gv('dev-shell-lpixel') : '',
+        city: gv('dev-city') || '冰岛',
+        altitude_min: gv('dev-alt-min'),
+        altitude_max: gv('dev-alt-max'),
+        ref_rrid: gv('dev-ref'),
+        pace_profile: gv('dev-pace-profile') || 'shape',
+        output_format: gv('dev-outfmt') || 'fit',
+    };
+}
+// B1：保存全局配置（A/B/C/D 共用）+ 回填 single 表单
+async function devSaveProfile() {
+    const resEl = document.getElementById('dev-save-result');
+    const payload = _devCollectProfile();
+    try {
+        await obsFetch('/api/device-profile', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        _devSyncToForm(payload);
+        if (resEl) resEl.textContent = '√ 已保存全局配置（A·B·C·D 共用，UUID 不变）';
+        if (window.refreshLogIfVisible) window.refreshLogIfVisible();
+    } catch (e) { if (resEl) resEl.textContent = '× ' + e.message; }
 }
 function _devPlatform() {
     const r = document.querySelector('input[name="dev-platform"]:checked');

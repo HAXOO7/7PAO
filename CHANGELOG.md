@@ -2,6 +2,16 @@
 
 本项目所有显著变更记录于此。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.2.10] - 2026-12-01
+
+v3.2.10 全局设备配置（设备信息栏改一次 A/B/C/D 全跟随）+ 账号 scope 设备 id 显示 + 关于栏清理
+- B1 全局设备配置：设备信息 tab 现可编辑外壳/城市/海拔区间/参考/配速形态/输出格式，点「保存全局配置」写入 `config/device_profile.json`；A(daily)/B(total)/C(single)/D(dates) 四个生成 + 直接提交都会把未显式给出的字段补成全局配置，改一次全跟随，UUID 不变。
+- B2 配速形态：设备栏的「配速形态」(shape/uniform/even_pace/positive/random) 全局生效，B/C/D 不再只有 single 有；未选时默认随机仍在，避免阶段配速全一样。
+- C1 关于栏清理：删掉上游 CampusRunning 链接，只保留本项目 HAXOO7/7PAO + QQ 群 1136069470；app 图标指向本项目。
+- D 登录全局化 + 离线可用：各 tab 登录态共享；生成/报告/设备配置/日志均为纯离线（本机 Flask，不碰外网），只有「识别真机」才需联网。
+- E1 设备 id 跟选中账号走：设备信息 tab 登录某账号后显示该账号 scope 的 device_id（`.codex007-device-id-<sha8>`），未登录显示全局默认。
+- 修复：设备信息栏「保存全局配置」按钮未绑定事件；`generate_total` 里误插入的 merge 调用导致 `.get(...)` 悬空右括号语法错误。
+
 ## [3.2.9] - 2026-12-01
 
 v3.2.9 距离拉满到精确标称值（修 5km 欠距 + 假 4'14" 末冲）+ 日志操作后自动刷新 + 设备信息 tab 布局修复

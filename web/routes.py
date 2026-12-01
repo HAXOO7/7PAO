@@ -167,6 +167,9 @@ def create_app() -> Flask:
     app.add_url_rule("/api/detect-device", "detect_device", detect_device, methods=["GET"])
     app.add_url_rule("/api/device-info", "device_info", device_info, methods=["GET"])
     app.add_url_rule("/api/device-info/random", "device_info_random", device_info_random, methods=["POST"])
+    # 全局设备配置（B1：A/B/C/D 共用）+ 账号 scope 设备 id（E1）
+    app.add_url_rule("/api/device-profile", "device_profile_get", device_profile_get, methods=["GET"])
+    app.add_url_rule("/api/device-profile", "device_profile_save", device_profile_save, methods=["POST"])
 
     _install_security(app)
 
@@ -548,6 +551,7 @@ def generate_daily():
         start = datetime.datetime.strptime(data["start_date"], "%Y-%m-%d").date()
         end = datetime.datetime.strptime(data["end_date"], "%Y-%m-%d").date()
         min_km = float(data["min_km"])
+        _merge_global_profile(data, config)  # B1：全局设备配置（城市/海拔/形态/输出/设备）
         max_km = float(data["max_km"])
 
         from src.generation_engine import GenerationEngine
@@ -589,6 +593,7 @@ def generate_total():
         config.rest_days_per_week = data.get(
             "rest_days_per_week", config.rest_days_per_week
         )
+        _merge_global_profile(data, config)  # B1：全局设备配置
         config.min_daily_km = data.get("min_daily_km", config.min_daily_km)
         config.max_daily_km = data.get("max_daily_km", config.max_daily_km)
 
@@ -633,6 +638,7 @@ def generate_single():
         config = _parse_generate_request(data)
         date = datetime.datetime.strptime(data["date"], "%Y-%m-%d").date()
         distance = float(data["distance"])
+        _merge_global_profile(data, config)  # B1：全局设备配置
 
         # GUI「跑多久」手输：只设开始时间+时长，配速反推（时长/距离*60），锁配速
         _dur_min = data.get("duration_min")
@@ -701,6 +707,7 @@ def generate_dates():
         dates_raw = data.get("dates", [])
         if not dates_raw or not isinstance(dates_raw, list):
             return jsonify({"error": "请至少选择一个日期"}), 400
+        _merge_global_profile(data, config)  # B1：全局设备配置
 
         # 逐元素校验类型与格式，避免 TypeError/ValueError 落入兜底 500 泄露异常文本
         dates = []
@@ -1029,6 +1036,106 @@ def device_info_random():
     })
 
 
+# ── 全局设备配置（B1）：config/device_profile.json，A/B/C/D 生成与提交都读它 ──
+# 改一次设备信息 tab → 写这份 → 四种模式生成/提交都跟随（不再只在 single 表单里）。
+_DEV_PROFILE_DEFAULTS = {
+    "platform": "android",
+    "device_preset": "android_redmi",
+    "device_custom": "",
+    "shell_model": "", "shell_brand": "", "shell_osver": "",
+    "shell_ppixel": "", "shell_lpixel": "",
+    "city": "冰岛",
+    "altitude_min": "", "altitude_max": "",
+    "ref_rrid": "",
+    "pace_profile": "shape",
+    "output_format": "fit",
+}
+
+
+def _dev_profile_path() -> str:
+    return os.path.join(paths.get_config_dir(), "device_profile.json")
+
+
+def _load_dev_profile() -> dict:
+    p = _dev_profile_path()
+    if os.path.isfile(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            merged = dict(_DEV_PROFILE_DEFAULTS)
+            merged.update({k: v for k, v in (data or {}).items() if k in _DEV_PROFILE_DEFAULTS})
+            return merged
+        except Exception:  # noqa: BLE001
+            return dict(_DEV_PROFILE_DEFAULTS)
+    return dict(_DEV_PROFILE_DEFAULTS)
+
+
+def _save_dev_profile(data: dict) -> dict:
+    p = _dev_profile_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    merged = _load_dev_profile()
+    for k in _DEV_PROFILE_DEFAULTS:
+        if k in data:
+            merged[k] = data[k]
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=2)
+    return merged
+
+
+def _merge_global_profile(data: dict, config) -> None:
+    """B1：把全局设备配置作为基础填进 config；请求里显式给的字段优先覆盖。
+    这样 A/B/C/D 生成 + 直接提交，改一次设备信息 tab 就全局跟随。"""
+    prof = _load_dev_profile()
+    # 请求体里没给/空的，用全局配置补
+    if not (data.get("device_preset") or "").strip():
+        config.device_preset = prof.get("device_preset") or "android_redmi"
+        if (prof.get("device_custom") or "").strip():
+            config.device_custom = prof.get("device_custom")
+        # 自定义外壳：shell_model/shell_brand 写入 config（提交时 build_shell 用）
+        config.pace_profile = (prof.get("pace_profile") or "shape")
+        config.city = prof.get("city") or "冰岛"
+        _alt_min = (prof.get("altitude_min") or "").strip()
+        _alt_max = (prof.get("altitude_max") or "").strip()
+        if _alt_min or _alt_max:
+            config.altitude_range = _parse_altitude_range(_alt_min, _alt_max)
+        if (prof.get("ref_rrid") or "").strip():
+            config.ref_rrid = prof.get("ref_rrid")
+        if (prof.get("output_format") or "").strip():
+            config.output_format = prof.get("output_format")
+
+
+def device_profile_get():
+    """GET /api/device-profile：读全局设备配置（A/B/C/D 共用的默认设备/城市/海拔/形态/输出）。"""
+    prof = _load_dev_profile()
+    # E1：若带 phone 参数，返回该账号 scope 的 device_id（与上传真实一致）
+    phone = (request.args.get("phone") or "").strip()
+    from src.submit.client import DeviceProfile
+    if phone:
+        try:
+            dp = DeviceProfile(scope=phone)
+            prof["device_id_account"] = dp.device_id
+            prof["device_id_scope"] = phone
+        except Exception:  # noqa: BLE001
+            prof["device_id_account"] = ""
+    else:
+        try:
+            prof["device_id_account"] = DeviceProfile().device_id
+            prof["device_id_scope"] = ""
+        except Exception:  # noqa: BLE001
+            prof["device_id_account"] = ""
+    return jsonify({"ok": True, **prof})
+
+
+def device_profile_save():
+    """POST /api/device-profile：保存全局设备配置（设备信息 tab「应用外壳/恢复默认」写入）。"""
+    data = request.get_json(silent=True) or {}
+    merged = _save_dev_profile(data)
+    logger.info("√ 保存全局设备配置：预设=%s 城市=%s 形态=%s 输出=%s",
+                merged.get("device_preset"), merged.get("city"),
+                merged.get("pace_profile"), merged.get("output_format"))
+    return jsonify({"ok": True, **merged})
+
+
 def direct_submit():
     """POST /api/submit：GUI「直接上传」——登录→参考记录（手动 rrid 优先/自动达标）
     →生成同口径点位→自检+数据合理性校验→confirm=True 才真提交（fail-closed，
@@ -1098,6 +1205,8 @@ def direct_submit():
             config.min_pace = round(_pace - _spread, 3)
             config.max_pace = round(_pace + _spread, 3)
             config.enable_pace_fluctuation = True
+        # B1：直接提交也跟随全局设备配置（城市/海拔/参考/形态/输出，未显式给的补齐）
+        _merge_global_profile(data, config)
 
         from main import _build_track_for_check
         from src.generation_engine import GenerationEngine

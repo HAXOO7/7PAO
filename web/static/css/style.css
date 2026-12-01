@@ -997,3 +997,9 @@ button { font-family: inherit; }
 #obs-device .about-rows > div > b,#obs-device .about-rows > div > .mono-tag{flex:1;text-align:left;word-break:break-word}
 #obs-device .dev-detect-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #obs-device .dev-detect-result{font-size:12px;color:#5C6577}
+#obs-device .dev-cfg-grid{display:grid;gap:8px;margin-top:10px}
+#obs-device .dev-cfg-row{display:grid;grid-template-columns:120px 1fr;gap:8px;align-items:center;font-size:12px}
+#obs-device .dev-cfg-row > label{color:#5C6577}
+#obs-device .dev-cfg-row .obs-field{width:100%}
+#obs-device .dev-cfg-row .alt-row{display:flex;gap:6px;align-items:center}
+#obs-device .dev-cfg-row .alt-row input{flex:1;min-width:0}
