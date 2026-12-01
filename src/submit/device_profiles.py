@@ -40,6 +40,10 @@ PRESETS = {
         "ios_iphone14", "ios", "7.4.21", "iPhone", "17.5",
         "SWCampus/7.4.21 (iPhone; iOS 17.5; Scale/3.00)",
         "1179x2556", "393x873", "arm64-e", 3),
+    "ios_iphone13mini": DevicePreset(
+        "ios_iphone13mini", "ios", "7.4.21", "iPhone", "17.0",
+        "SWCampus/7.4.21 (iPhone; iOS 17.0; Scale/3.00)",
+        "1242x2688", "375x812", "arm64e", 3),
     "android_redmi": DevicePreset(
         "android_redmi", "android", "7.4.21", "22081212C", "14",
         "Mozilla/5.0 (Linux; Android 14; 22081212C Build/UKQ1.231003.002) "

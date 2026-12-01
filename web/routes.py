@@ -640,6 +640,21 @@ def generate_single():
                 config.min_pace = _pace
                 config.max_pace = _pace
                 config.enable_pace_fluctuation = False
+        else:
+            # 每公里配速区间（最快~最慢 min/km）：填了则优先，区间内随机取一次配速
+            _pmin = data.get("single_pace_min")
+            _pmax = data.get("single_pace_max")
+            if _pmin and _pmax and float(_pmin) > 0 and float(_pmax) > 0:
+                lo, hi = min(float(_pmin), float(_pmax)), max(float(_pmin), float(_pmax))
+                config.min_pace = lo
+                config.max_pace = hi
+            elif _pmin and float(_pmin) > 0:
+                config.min_pace = config.max_pace = float(_pmin)
+            else:
+                # 未填区间 → 回退到单配速 single-pace（留空则沿用默认区间）
+                _ps = data.get("pace")
+                if _ps and float(_ps) > 0:
+                    config.min_pace = config.max_pace = float(_ps)
 
         from src.generation_engine import GenerationEngine
 

@@ -345,6 +345,14 @@
                                     <input type="number" id="single-pace" step="0.1" min="1" placeholder="留空随机">
                                 </div>
                                 <div class="form-group">
+                                    <label for="single-pace-min">每公里配速区间 (min/km，留空不启用)</label>
+                                    <div class="alt-row">
+                                        <input type="number" id="single-pace-min" step="0.1" min="1" placeholder="最快 如 6.0">
+                                        <span>~</span>
+                                        <input type="number" id="single-pace-max" step="0.1" min="1" placeholder="最慢 如 8.0">
+                                    </div>
+                                </div>
+                                <div class="form-group">
                                     <label for="single-start-time">开始时间</label>
                                     <input type="time" id="single-start-time" value="07:00">
                                 </div>

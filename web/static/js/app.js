@@ -987,6 +987,9 @@ function collectSingleFormData() {
         enable_pace_fluctuation: !(document.getElementById('single-no-fluctuation')?.checked ?? false),
         output_format: getSelectedFormat(),
         duration_min: (function(){ var v = document.getElementById('single-duration-min'); return v && v.value ? parseFloat(v.value) : undefined; })(),
+        // 每公里配速区间（最快~最慢 min/km）：填了则优先于 single-pace，区间内随机
+        single_pace_min: (function(){ var v = document.getElementById('single-pace-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        single_pace_max: (function(){ var v = document.getElementById('single-pace-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         device_preset: document.getElementById('single-device-preset').value,
         device_custom: (document.getElementById('single-device-custom')?.value || '').trim() || undefined,
         city: document.getElementById('single-city').value || '冰岛',
