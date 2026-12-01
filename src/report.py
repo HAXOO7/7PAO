@@ -107,6 +107,10 @@ def compute_report(data: ExportData, distance_km: float = None,
                     if (tps[i].distance_meters or 0) < hi_m]
             return _sec_at(idxs[-1]) if idxs else (kidx + 1) * 1000.0
         for kidx in range(full_km + 1):
+            # 尾段（🚀 零头行）只在“有零头”时才出：距离非整数公里时 km-full_km>0；
+            # 整公里（如 5.0）不产生 0.00km 的空尾行。
+            if kidx == full_km and (km - full_km) <= 1e-6:
+                continue
             lo_m = kidx * 1000
             hi_m = (kidx + 1) * 1000
             seg_idx = [i for i in range(n)

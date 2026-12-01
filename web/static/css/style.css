@@ -991,9 +991,9 @@ button { font-family: inherit; }
 .dev-radio{font-size:13px;color:#E6EAF2;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .dev-radio input{accent-color:var(--accent)}
 .dev-radio + .dev-radio{margin-left:6px}
-#obs-device .about-rows{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;font-size:12px}
-#obs-device .about-rows > div{display:flex;justify-content:space-between;gap:10px}
-#obs-device .about-rows > div > span{color:#5C6577}
-#obs-device .about-rows > div > b,#obs-device .about-rows > div > .mono-tag{color:#E6EAF2;font-weight:600;text-align:right}
+/* 复用 about-rows（标签左/值右，自带 dashed 分隔）；加宽标签列避免 冰岛/自动（达标）换行重叠 */
+#obs-device .about-rows > div{justify-content:flex-start}
+#obs-device .about-rows > div > span{flex:0 0 auto;width:96px}
+#obs-device .about-rows > div > b,#obs-device .about-rows > div > .mono-tag{flex:1;text-align:left;word-break:break-word}
 #obs-device .dev-detect-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #obs-device .dev-detect-result{font-size:12px;color:#5C6577}

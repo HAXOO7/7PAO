@@ -332,6 +332,7 @@ class GenerationEngine:
                 geo_points, start_time, duration, pace,
                 config.enable_pace_fluctuation,
                 config.enable_cadence,
+                target_distance_m=distance_km * 1000.0,
             )
 
         # 构建导出数据

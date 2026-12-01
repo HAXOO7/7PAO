@@ -1075,6 +1075,7 @@ async function generate(mode, data) {
         currentJobId = result.job_id;
         showResults(result);
         showMessage(`生成完成！共 ${result.total_files} 个文件`, 'success');
+        if (window.refreshLogIfVisible) window.refreshLogIfVisible();
 
     } catch (error) {
         showMessage('生成失败: ' + error.message, 'error');
@@ -1215,6 +1216,7 @@ async function directUpload() {
         } else {
             showMessage('已拦截: ' + (j.blocked_reason || j.message || ''), 'error');
         }
+        if (window.refreshLogIfVisible) window.refreshLogIfVisible();
     } catch (e) {
         showMessage('上传请求异常: ' + e.message, 'error');
     }
@@ -1295,8 +1297,20 @@ async function initObserve() {
             document.querySelectorAll('.obs-view').forEach(v => v.hidden = true);
             tab.classList.add('active');
             document.getElementById('obs-' + tab.dataset.obs).hidden = false;
+            // 日志 tab：打开即自动拉取并进入 3s 轮询（操作后自动更新，无需手点刷新）
+            stopLogAuto();
+            if (tab.dataset.obs === 'log') {
+                _logActive = true;
+                obsLoadLog();
+                _logTimer = setInterval(obsLoadLog, 3000);
+            } else {
+                _logActive = false;
+            }
         });
     });
+    // 操作完成（生成/上传/识别/应用/重置）后：若日志 tab 当前可见则立即刷新，
+    // 否则下次打开日志 tab 时由 obsLoadLog 拉取最新。
+    window.refreshLogIfVisible = function() { if (_logActive) obsLoadLog(); };
 
     // 登录 / 退出
     document.getElementById('obs-login-btn').addEventListener('click', async () => {
@@ -1339,6 +1353,12 @@ async function initObserve() {
     document.getElementById('obs-rank-refresh').addEventListener('click', obsLoadRank);
     document.getElementById('obs-cheat-refresh').addEventListener('click', obsLoadCheat);
     document.getElementById('obs-log-refresh').addEventListener('click', obsLoadLog);
+    // 日志自动轮询状态（tab 打开时每 3s 拉一次，操作后即时刷新）
+    let _logActive = false;
+    let _logTimer = null;
+    function stopLogAuto() {
+        if (_logTimer) { clearInterval(_logTimer); _logTimer = null; }
+    }
     // 设备信息 tab：打开时拉当前设备身份 + 预填外壳/随机/应用/恢复默认/识别
     document.querySelectorAll('.obs-tab[data-obs="device"]').forEach(tab => {
         tab.addEventListener('click', () => { loadDeviceInfo(); });
@@ -1539,6 +1559,7 @@ async function devApplyShell() {
     _devSyncToForm();
     const resEl = document.getElementById('dev-detect-result');
     if (resEl) resEl.textContent = '√ 外壳已应用到生成表单（A·B·C·D 复用，UUID 不变）';
+    if (window.refreshLogIfVisible) window.refreshLogIfVisible();
 }
 // 一键恢复默认：外壳=android_redmi、城市=冰岛、海拔=留空自动、参考=自动、形态=shape、输出=FIT
 function devResetDefaults() {
@@ -1555,6 +1576,7 @@ function devResetDefaults() {
     _devSyncToForm();
     const resEl = document.getElementById('dev-detect-result');
     if (resEl) resEl.textContent = '√ 已恢复默认（Android·红米 / 冰岛 / 海拔自动 / 参考自动 / 前快中慢末冲 / FIT）';
+    if (window.refreshLogIfVisible) window.refreshLogIfVisible();
 }
 async function devDetectReal() {
     const resEl = document.getElementById('dev-detect-result');
@@ -1572,6 +1594,7 @@ async function devDetectReal() {
         } else {
             if (resEl) resEl.textContent = '× ' + (d.error || '识别失败');
         }
+        if (window.refreshLogIfVisible) window.refreshLogIfVisible();
     } catch (e) { if (resEl) resEl.textContent = '× ' + e.message; }
 }
 

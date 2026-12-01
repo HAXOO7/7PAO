@@ -375,6 +375,7 @@ class TrackGenerator:
         base_pace_min_per_km: Optional[float] = None,
         enable_pace_fluctuation: bool = True,
         enable_cadence: bool = True,
+        target_distance_m: Optional[float] = None,
     ) -> List[TrackpointData]:
         """生成TCX格式的轨迹点。
 
@@ -397,13 +398,23 @@ class TrackGenerator:
             return []
 
         if enable_pace_fluctuation and base_pace_min_per_km is not None:
-            return self._generate_trackpoints_with_pace(
+            tps = self._generate_trackpoints_with_pace(
                 track_points, start_time, base_pace_min_per_km, enable_cadence
             )
         else:
-            return self._generate_trackpoints_uniform(
+            tps = self._generate_trackpoints_uniform(
                 track_points, start_time, duration_seconds, enable_cadence
             )
+        # 关键：把累计距离线性重缩放到精确目标值，避免“5.0km 标签但点位只到 4652m”
+        # 的欠距（轨迹几何略短于标称），使每公里边界/报告/FIT 总距离与标称一致。
+        if target_distance_m and len(tps) > 1:
+            last = tps[-1].distance_meters or 0.0
+            if last > 0:
+                scale = target_distance_m / last
+                from dataclasses import replace as _replace
+                tps = [_replace(tp, distance_meters=round((tp.distance_meters or 0.0) * scale, 3))
+                       for tp in tps]
+        return tps
 
     def _generate_trackpoints_with_pace(
         self,

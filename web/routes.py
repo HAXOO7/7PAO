@@ -1019,6 +1019,7 @@ def device_info_random():
         pp, lp, cpu = "1080x2400", "393x873", "arm64-v8a"
     shell = build_shell(platform=plat, model=model, brand=brand, os_version=osv,
                        physic_pixel=pp, logic_pixel=lp, cpu_model=cpu)
+    logger.info("√ 设备随机：生成 %s · %s (%s)，UUID 不变", plat, model, osv)
     return jsonify({
         "ok": True,
         "platform": plat, "model": model, "brand": brand, "os_version": osv,
