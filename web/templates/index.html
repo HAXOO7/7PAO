@@ -373,8 +373,10 @@
                                         <option value="android_redmi" selected>Android · 红米 (稳定)</option>
                                         <option value="ios_iphone15">iOS · iPhone 15</option>
                                         <option value="ios_iphone14">iOS · iPhone 14</option>
+                                        <option value="ios_iphone13mini">iOS · iPhone 13 mini (17)</option>
                                         <option value="android_xiaomi13">Android · 小米13</option>
                                         <option value="android_oppo">Android · OPPO</option>
+                                        <option value="custom">自定义外壳（系统/机型/品牌 手输）</option>
                                     </select>
                                 </div>
                                 <div class="form-group">
@@ -387,6 +389,21 @@
                                 <div class="form-group">
                                     <label for="single-device-custom">自定义 device_id（识别后填入，留空用预设）</label>
                                     <input type="text" id="single-device-custom" placeholder="识别到的 device_id 粘这里" autocomplete="off">
+                                </div>
+                                <div class="form-group" id="device-shell-group" hidden>
+                                    <label for="single-device-os">自定义外壳：系统 / 机型 / 品牌（选「自定义外壳」时展开）</label>
+                                    <div class="shell-grid">
+                                        <select id="single-device-os">
+                                            <option value="android">Android</option>
+                                            <option value="ios">iOS</option>
+                                        </select>
+                                        <input type="text" id="single-device-model" placeholder="机型 如 Xiaomi 13">
+                                        <input type="text" id="single-device-brand" placeholder="品牌 如 小米">
+                                        <input type="text" id="single-device-osver" placeholder="系统版本 如 14 / 17.0">
+                                        <input type="text" id="single-device-ppixel" placeholder="物理像素 如 1080x2400">
+                                        <input type="text" id="single-device-lpixel" placeholder="逻辑像素 如 393x873">
+                                    </div>
+                                    <div class="field-hint">留空项按平台惯例推导；核心仍用持久化 device_id（同账号恒定，安全稳定）</div>
                                 </div>
                                 <div class="form-group">
                                     <label for="single-city">城市 (异地锚点)</label>

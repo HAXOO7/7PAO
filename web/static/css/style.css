@@ -980,3 +980,8 @@ button { font-family: inherit; }
 /* 海拔区间输入 */
 .alt-row{display:flex;align-items:center;gap:6px}
 .alt-row input{flex:1;min-width:60px}
+/* 自定义设备外壳：系统/机型/品牌/版本/像素 手输网格 */
+.shell-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.shell-grid select,.shell-grid input{width:100%;padding:6px 8px;background:#0E1116;border:1px solid #2A3140;
+   border-radius:6px;color:#E6EAF2;font-size:12px;font-family:ui-monospace,'JetBrains Mono',monospace}
+.field-hint{font-size:11px;color:#5C6577;margin-top:6px;line-height:1.4}

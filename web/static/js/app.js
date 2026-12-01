@@ -107,10 +107,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     initCalendar();
     loadAppVersion();
     initObserve();
+    initDeviceShellToggle();
     await loadTracks();
     await loadTemplates();
     initForms();
 });
+
+// 设备外壳：选「自定义外壳」展开手输区，选预设则收起
+function initDeviceShellToggle() {
+    const sel = document.getElementById('single-device-preset');
+    const grp = document.getElementById('device-shell-group');
+    if (!sel || !grp) return;
+    const sync = () => { grp.hidden = sel.value !== 'custom'; };
+    sel.addEventListener('change', sync);
+    sync();
+}
 
 // 加载并展示应用版本号（来自 /api/version 的 Python 侧元数据）
 // 版本号是非关键装饰信息：请求失败时静默降级，元素保持留空，不弹错误提示
@@ -992,6 +1003,13 @@ function collectSingleFormData() {
         single_pace_max: (function(){ var v = document.getElementById('single-pace-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         device_preset: document.getElementById('single-device-preset').value,
         device_custom: (document.getElementById('single-device-custom')?.value || '').trim() || undefined,
+        // 自定义外壳（选「自定义外壳」时展开手输）：系统/机型/品牌/版本/像素
+        device_shell_os: (document.getElementById('single-device-os')?.value || '').trim() || undefined,
+        device_shell_model: (document.getElementById('single-device-model')?.value || '').trim() || undefined,
+        device_shell_brand: (document.getElementById('single-device-brand')?.value || '').trim() || undefined,
+        device_shell_osver: (document.getElementById('single-device-osver')?.value || '').trim() || undefined,
+        device_shell_ppixel: (document.getElementById('single-device-ppixel')?.value || '').trim() || undefined,
+        device_shell_lpixel: (document.getElementById('single-device-lpixel')?.value || '').trim() || undefined,
         city: document.getElementById('single-city').value || '冰岛',
         altitude_min: (function(){ var v = document.getElementById('single-alt-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         altitude_max: (function(){ var v = document.getElementById('single-alt-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),

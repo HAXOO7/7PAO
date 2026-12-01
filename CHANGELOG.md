@@ -2,6 +2,15 @@
 
 本项目所有显著变更记录于此。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.2.6] - 2026-12-01
+
+v3.2.6 设备自定义外壳（GUI）+ 配速区间落地 + iPhone 13 mini 预设 + 居中蓝线图标
+- 设备外壳 GUI 完整：下拉加 iOS·iPhone 13 mini (17) 与「自定义外壳」；选自定义展开手输区（系统/机型/品牌/系统版本/物理像素/逻辑像素），协议层用 build_shell 推导 UA/CPU/安装天数，device_id 仍按账号持久化（安全稳定）。
+- 每公里配速区间（min~max）在 GUI 单文件模式接进生成逻辑：填了优先于单配速，区间内随机；留空回退单配速/默认区间。
+- SubmitFlow 新增 custom 外壳参数（与 preset 二选一），direct-submit 提交流程与预检流程用同一设备 spec，避免真提交时外壳与识别不一致。
+- exe/GUI 图标改为 007 极简版：纯黑底 + 正中电光蓝线（y=50%）。
+- 提交签名对齐 Neko 31 字段 + Android String.valueOf（黄金向量逐位一致）。
+
 ## [3.2.5] - 2026-11-30
 
 v3.2.5 报告对齐官方「每公里数据」列 + 逐点全量 + 关于栏 + 真机设备可点选套用

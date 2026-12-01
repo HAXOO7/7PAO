@@ -45,11 +45,13 @@ class SubmitFlow:
 
     def __init__(self, uid: str, scope: str = None,
                  base_dir: str = None, allow_submit: bool = False,
-                 tz_offset_sec: int = 8 * 3600, log=print, preset: str = None):
+                 tz_offset_sec: int = 8 * 3600, log=print, preset: str = None,
+                 custom=None):
         self.uid = uid
         self.scope = scope or uid
         base = base_dir or os.path.join(os.path.expanduser("~"), ".codex007")
-        self.device = DeviceProfile(base_dir=base, scope=self.scope, preset=preset)
+        self.device = DeviceProfile(base_dir=base, scope=self.scope,
+                                    preset=preset, custom=custom)
         self.client = Client(self.device)
         self.allow_submit = allow_submit
         self.tz_offset_sec = tz_offset_sec

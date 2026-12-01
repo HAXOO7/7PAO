@@ -841,6 +841,50 @@ def _parse_altitude_range(am, ax):
         return None
 
 
+def _build_submit_device(uid, data):
+    """组装提交设备（外壳 + 自定义 device_id + 可选自定义系统/机型/品牌）。
+
+    - device_preset=custom + device_shell_*  → build_shell 手输外壳
+    - 其它 preset → 预设外壳
+    - device_custom（识别到的真机 device_id）优先，写进外壳 device_id（安全稳定）
+    返回 (flow, device_id_used)；设备不可用异常 → 502。
+    """
+    from src.submit import SubmitFlow, build_shell
+    dev_preset = data.get("device_preset") or "android_redmi"
+    preset = dev_preset
+    if dev_preset == "custom" and (data.get("device_shell_model") or data.get("device_shell_os")):
+        preset = build_shell(
+            platform=data.get("device_shell_os") or "android",
+            model=data.get("device_shell_model") or "",
+            brand=data.get("device_shell_brand") or "",
+            os_version=data.get("device_shell_osver") or "",
+            physic_pixel=data.get("device_shell_ppixel"),
+            logic_pixel=data.get("device_shell_lpixel"),
+        )
+    flow = SubmitFlow(uid=uid, allow_submit=False, preset=(preset if isinstance(preset, str) else None),
+                      custom=(None if isinstance(preset, str) else preset))
+    _dc = (data.get("device_custom") or "").strip()
+    if _dc:
+        flow.device.custom_device_id = _dc
+    return flow, (preset if isinstance(preset, str) else "custom-shell")
+
+
+def _submit_device_spec(data):
+    """返回 (preset, custom_shell)：preset 为预设名或 "custom"，custom_shell 为 build_shell 结果或 None。"""
+    from src.submit import build_shell
+    dev_preset = data.get("device_preset") or "android_redmi"
+    if dev_preset == "custom" and (data.get("device_shell_model") or data.get("device_shell_os")):
+        shell = build_shell(
+            platform=data.get("device_shell_os") or "android",
+            model=data.get("device_shell_model") or "",
+            brand=data.get("device_shell_brand") or "",
+            physic_pixel=data.get("device_shell_ppixel"),
+            logic_pixel=data.get("device_shell_lpixel"),
+        )
+        return None, shell
+    return dev_preset, None
+
+
 def _read_report(path: str) -> str:
     """读报告 HTML；不存在/读失败返回空串（GUI 侧不显示报告按钮）。"""
     if not path:
@@ -934,13 +978,9 @@ def direct_submit():
         return jsonify({"error": "submit 依赖缺失: %s" % e}), 502
 
     try:
-        dev_preset = data.get("device_preset") or "android_redmi"
         uid = (data.get("uid") or "").strip()
 
-        _dev_custom = (data.get("device_custom") or "").strip()
-        flow0 = SubmitFlow(uid=uid or phone, allow_submit=False, preset=dev_preset)
-        if _dev_custom:
-            flow0.device.custom_device_id = _dev_custom  # 真机 device_id 优先（安全稳定）
+        flow0, _dev_tag = _build_submit_device(uid or phone, data)
         client = flow0.client
         try:
             sess = platform_login(client, phone, password, log=logger.info)
@@ -978,7 +1018,7 @@ def direct_submit():
             "output_dir": "output", "include_track": True,
             "apply_correction": False, "enable_pace_fluctuation": True,
             "track_id": args.track,
-            "device_preset": dev_preset,
+            "device_preset": data.get("device_preset") or "android_redmi",
             "city": data.get("city") or "冰岛",
         })
         if args.duration_min > 0:
@@ -998,8 +1038,13 @@ def direct_submit():
             return jsonify({"error": "轨迹生成失败"}), 500
         points, total_dist, total_time, total_steps, start_ms, sb, tb, _tcx = build
 
+        # 真提交流程：用与 flow0 相同的设备（外壳 + 自定义 device_id + 自定义系统/机型）
+        _spreset, _sshell = _submit_device_spec(data)
         flow = SubmitFlow(uid=uid or phone, allow_submit=bool(data.get("confirm", False)),
-                          preset=dev_preset)
+                          preset=_spreset, custom=_sshell)
+        _dc2 = (data.get("device_custom") or "").strip()
+        if _dc2:
+            flow.device.custom_device_id = _dc2
         flow.client.with_credentials(uid=sess["uid"], token=sess["token"],
                                      unid=sess.get("unid"))
         res = flow.run(points, total_time, total_dist, total_steps,

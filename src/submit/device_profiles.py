@@ -80,3 +80,32 @@ def custom_preset(preset: str, app_version: str = "7.4.21",
                  cpu_model: str = "arm64-v8a", install_days: int = 90) -> DevicePreset:
     return DevicePreset(preset, "android", app_version, device_name, os_version,
                         user_agent, physic_pixel, logic_pixel, cpu_model, install_days)
+
+
+def build_shell(platform: str, model: str, brand: str = "", os_version: str = "14",
+               physic_pixel: str = None, logic_pixel: str = None,
+               cpu_model: str = None, app_version: str = "7.4.21") -> DevicePreset:
+    """GUI 自定义外壳：系统(ios/android) + 机型 + 品牌 + 系统版本 + 可选分辨率/CPU。
+
+    留空项按平台惯例推导（iOS 走 arm64e + 像素推断，Android 走 arm64-v8a + 90 天安装）。
+    核心仍是 device_id 持久化（按账号 scope）；外壳只是机型描述，安全稳定不异常。
+    """
+    plat = (platform or "").lower().strip()
+    is_ios = plat.startswith("ios") or plat == "iphone" or plat.startswith("ipad")
+    if is_ios:
+        cpu = cpu_model or "arm64e"
+        install_days = 3
+        ua = "SWCampus/%s (iPhone; iOS %s; Scale/3.00)" % (app_version, os_version or "17.0")
+    else:
+        cpu = cpu_model or "arm64-v8a"
+        install_days = 90
+        ua = ("Mozilla/5.0 (Linux; Android %s; %s Build/UKQ1.231003.002) "
+              "AppleWebKit/537.36 SWCampus/%s" % (os_version or "14", model or "Android Device", app_version))
+    device_name = (brand + (" " + model if brand and model else "")) or model or ("iPhone" if is_ios else "Android Device")
+    pp = physic_pixel or ("1179x2556" if is_ios else "1080x2400")
+    lp = logic_pixel or ("393x873" if is_ios else "393x873")
+    return DevicePreset(
+        "custom", "ios" if is_ios else "android", app_version,
+        device_name, os_version or ("17.0" if is_ios else "14"),
+        ua, pp, lp, cpu, install_days,
+    )
