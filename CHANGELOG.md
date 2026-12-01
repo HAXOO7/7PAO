@@ -2,6 +2,14 @@
 
 本项目所有显著变更记录于此。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.2.11] - 2026-12-01
+
+v3.2.11 登录协议对齐 Neko 现行链（修复 404）+ 设备标识格式规范化（UUID 大写 / CustomDeviceId 后缀 / studentId）
+- 登录协议版本对齐：旧 `/api/v78/user/login/{checkGeeUse,login}` 已被服务端下线（404 Not Found，导致登录直接失败）。现统一对齐 Neko HAXOO7/runOO7 现行链：`/api/v65/security/checkGeeUse`（免验证码探测）→ `/api/v70270/security/geevalidate`（极验四凭证校验，独立一步，10003 自动重试 3 轮）→ `/api/v70100/login`（Authorization: Basic + 信封 body 密码校验）。实测新路径正常返回业务响应，不再 404。
+- 设备标识格式对齐官方/Neko：DeviceId 发请求时规范化为 UUID v4 大写带横线（36 字符，如 `F4674448-1952-4116-9C01-...`）；CustomDeviceId 由空串改为 `{DeviceId}_{android|iOS}_sportsWorld_campus`；补 Neko 有的 `studentId`（=uid）请求头。持久化文件仍保持 32 位裸 hex（兼容旧 device_id 文件）。
+- 保留优势不变：账号 scope 隔离 device_id（防 10121）、派生 5 项硬件头 + Luhn IMEI（可选）、全局设备配置（A/B/C/D + 提交全跟随）、FIT/TCX 双通道 + 直接上传、5 种配速形态 + 距离拉满 + 本地完整报告。
+- 全量测试 142 passed。
+
 ## [3.2.10] - 2026-12-01
 
 v3.2.10 全局设备配置（设备信息栏改一次 A/B/C/D 全跟随）+ 账号 scope 设备 id 显示 + 关于栏清理

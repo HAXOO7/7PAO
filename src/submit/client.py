@@ -36,6 +36,16 @@ def uuid_v4() -> str:
     return str(_uuid.uuid4())
 
 
+def _to_uuid_v4_upper(device_id: str) -> str:
+    """把持久化的 32 位（或 36 位）裸 device_id 规范化成 Neko 的
+    uuid v4 大写带横线（36 字符）。已有 36 位直接大写；32 位裸 hex 补横线。"""
+    s = (device_id or "").strip().upper()
+    s = s.replace("-", "")
+    if len(s) == 32:
+        s = "%s-%s-%s-%s-%s" % (s[0:8], s[8:12], s[12:16], s[16:20], s[20:32])
+    return s
+
+
 def short_hash(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]
 
@@ -107,10 +117,13 @@ class DeviceProfile:
         path = os.path.join(base, name)
         if os.path.exists(path):
             t = open(path).read().strip()
-            if len(t) == 32 and all(c in "0123456789abcdef" for c in t):
+            # 兼容旧 32 位裸 hex 与 Neko UUID v4 大写（带横线）两种既有格式
+            if len(t) in (32, 36) and t.upper().replace("-", "").isalnum() and all(
+                c in "0123456789ABCDEF- " for c in t.upper()):
                 return t
-        import secrets
-        did = secrets.token_hex(16)
+        # 对齐 Neko：uuid::new_v4().to_string().to_uppercase() → 36 位大写带横线
+        import uuid as _uuid
+        did = _uuid.uuid4().hex.upper()  # 32 位大写裸 hex（保持持久化文件 32 位不变）
         try:
             with open(path, "w") as f:
                 f.write(did)
@@ -186,6 +199,10 @@ class Client:
         now_ms = int(time.time() * 1000)
         nonce = uuid_v4()
         d = self.device
+        # 对齐 Neko：DeviceId 发 uuid v4 大写带横线（36 字符）；持久化仍 32 位裸 hex
+        _did = _to_uuid_v4_upper(d.device_id)
+        _suffix = "iOS" if d.platform == "ios" else "android"
+        _custom = "%s_%s_sportsWorld_campus" % (_did, _suffix)
         headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
@@ -196,7 +213,7 @@ class Client:
             "osType": d.os_type,
             "cpuModel": d.cpu_model,
             "deviceName": d.device_name,
-            "DeviceId": d.device_id,
+            "DeviceId": _did,
             "osVersion": d.os_version,
             "timeStamp": str(now_ms),
             "nonce": nonce,
@@ -206,10 +223,12 @@ class Client:
             "IMEI": d.hw(d.imei),
             "appInstallTime": str(d.app_install_time),
             "appUpdateTime": str(d.app_update_time),
-            "CustomDeviceId": d.hw(d.custom_device_id),
+            "CustomDeviceId": _custom,
         }
         if self.creds.uid:
             headers["uid"] = self.creds.uid
+            # 对齐 Neko：studentId 恒等于 uid（Android/iOS 请求头键集都有）
+            headers["studentId"] = self.creds.uid
         if self.creds.token:
             headers["token"] = self.creds.token
 

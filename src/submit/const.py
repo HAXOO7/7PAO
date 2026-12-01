@@ -40,3 +40,11 @@ HOSTS = {
     "datapoint": "https://datapoint.gxapp.iydsj.com",
     "partner": "https://partner.iydsj.com",
 }
+
+# 登录链路（对齐 Neko HAXOO7/runOO7 api/login.rs 现行版本号；旧 v78 已 404）。
+LOGIN_GEECHECK_PATH = "/api/v65/security/checkGeeUse"
+LOGIN_GEEVALIDATE_PATH = "/api/v70270/security/geevalidate"
+LOGIN_PATH = "/api/v70100/login"
+LOGIN_LOGOUT_PATH = "/api/v6/user/logout"
+# bizType=0 静态 captcha_id（Neko CAPTCHA_ID_BIZ0，GT4 会话直接使用）。
+CAPTCHA_ID_BIZ0 = "8c065103d81f5fd3efec8ad3e3a84c30"
