@@ -38,23 +38,24 @@ class RecordRow:
     status_info: str = ""
 
 
-def _get_data_field(biz: dict) -> dict:
-    data = biz.get("data")
-    if isinstance(data, str):
-        try:
-            data = json.loads(data)
-        except (ValueError, TypeError):
-            data = {}
-    return data if isinstance(data, dict) else {}
-
-
 def fetch_records(client: Client, log=print) -> List[RecordRow]:
     """拉记录列表并归一化。接口不可用 → 空列表（不抛）。"""
     try:
         raw = client.request("POST", c.HOSTS["run"] + RECORDS_PATH, {})
         biz = expect_ok(raw)
-        data = _get_data_field(biz)
-        arr = data.get("list") or data.get("records") or []
+        # 服务端 records 接口 data 直接是记录数组；兼容 dict 包裹(list/records)与字符串 JSON
+        data = biz.get("data")
+        if isinstance(data, str):
+            try:
+                data = json.loads(data)
+            except (ValueError, TypeError):
+                data = None
+        if isinstance(data, list):
+            arr = data
+        elif isinstance(data, dict):
+            arr = data.get("list") or data.get("records") or []
+        else:
+            arr = []
         rows = []
         for r in arr:
             rows.append(RecordRow(
@@ -105,3 +106,14 @@ def fetch_detail(client: Client, rrid: int, log=print) -> dict:
     except (ProtocolError, Exception) as e:  # noqa: BLE001
         log("[records] 详情不可用 (rrid=%s): %s" % (rrid, e))
         return {}
+
+
+def _get_data_field(biz: dict) -> dict:
+    """详情接口的 data 为单条记录对象（dict）；兼容字符串 JSON 包裹。"""
+    data = biz.get("data")
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except (ValueError, TypeError):
+            data = {}
+    return data if isinstance(data, dict) else {}

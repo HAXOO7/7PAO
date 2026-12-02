@@ -357,7 +357,9 @@ class Client:
             resp = self.agent.get(url, headers=headers, timeout=self.timeout)
         else:
             raise ValueError("不支持的 method: %s" % method)
-        text = resp.text
+        # 用原始 bytes 手动解码：明文接口若服务端发 GBK 中文，resp.text 按 latin-1
+        # 解会乱码（如 "成功"→"????"）。先 UTF-8，再 GBK 兜底。
+        text = _decode_response(resp.content)
 
         if text.strip() == "":
             raise ProtocolError("HTTP %d 响应为空" % resp.status_code)
@@ -368,6 +370,21 @@ class Client:
         if not looks_encrypted:
             return text  # 明文接口（decryptResponse=false）
         return open_response(text, session, require_signature=self.require_signature)
+
+
+def _decode_response(content: bytes) -> str:
+    """解码明文响应 body。优先 UTF-8；若含替换字符（GBK 中文被误判）退回 GBK。
+    服务端部分接口明文 JSON 里中文走 GBK，requests 的 resp.text 默认 latin-1 会乱码。"""
+    if not content:
+        return ""
+    try:
+        t = content.decode("utf-8")
+        # UTF-8 解出大量替换符（\ufffd）说明其实是 GBK
+        if "\ufffd" in t:
+            return content.decode("gbk", "replace")
+        return t
+    except UnicodeDecodeError:
+        return content.decode("gbk", "replace")
 
 
 class ProtocolError(Exception):
