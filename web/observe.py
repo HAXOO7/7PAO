@@ -119,8 +119,27 @@ def login_detail(phone: str, password: str) -> dict:
     return {"ok": False, "error": reason}
 
 
-def logout(phone: str) -> None:
-    _SESSIONS.pop((phone or "").strip(), None)
+def logout(phone: str) -> bool:
+    """彻底登出：先带 token 调服务端 /user/logout 清掉该设备在线会话，再删本地。
+
+    3.2.12 之前只删本地 _SESSIONS，服务端那台 device 仍判"在线"→ 记录挂着、
+    下次登录撞 10121。现对齐 Neko logout（先服务端后本地）。
+    返回：服务端 /user/logout 是否成功（无本地会话时 False，仅清本地）。
+    """
+    key = (phone or "").strip()
+    hit = _SESSIONS.get(key)
+    server_ok = False
+    if hit is not None:
+        client, _info = hit
+        try:
+            from src.submit import const as _c
+            # client 已带该会话的 uid/token/unid（登录成功时 with_credentials 写过）
+            client.request("POST", _c.HOSTS["run"] + _c.LOGIN_LOGOUT_PATH, {})
+            server_ok = True
+        except Exception:  # noqa: BLE001 - 服务端登出失败仍要清本地（不崩 GUI）
+            server_ok = False
+    _SESSIONS.pop(key, None)
+    return server_ok
 
 
 def get_records(phone: str, password: str) -> List[dict]:

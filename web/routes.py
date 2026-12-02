@@ -1335,8 +1335,8 @@ def obs_login():
 
 def obs_logout():
     data = request.get_json(silent=True) or {}
-    web_observe.logout(str(data.get("phone") or "").strip())
-    return jsonify({"ok": True})
+    server_ok = web_observe.logout(str(data.get("phone") or "").strip())
+    return jsonify({"ok": True, "server_logout": server_ok})
 
 
 def obs_records():

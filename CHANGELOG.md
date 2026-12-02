@@ -2,6 +2,14 @@
 
 本项目所有显著变更记录于此。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.2.13] - 2026-12-02
+
+v3.2.13 彻底登出（清服务端在线会话，解 10121 尾巴）+ device_id 回退 32 位裸 hex
+- 彻底登出：`web/observe.py` 的 logout 之前**只删本地内存会话，没调服务端** `/user/logout`，导致服务端那台设备一直判"在线"→ 记录挂着、下次登录撞 10121（"能退但退不干净"）。现对齐 Neko：logout **先带该会话 token 发服务端 `/api/v6/user/logout` 清在线设备，再删本地**，彻底登出。
+- device_id 回退：3.2.11 把发请求的 DeviceId 改成"UUID 带横线大写"，服务端把它当陌生设备触发 10121 锁号。现**回退为持久化原样 32 位裸 hex（与 3.2.10 一致）**，服务端认得旧设备、不再触发异地风控。
+- 请求头 uid/studentId/token 统一强转 str（修 requests 拒绝 int 头导致 logout 崩溃）。
+- 全量测试 142 passed。
+
 ## [3.2.12] - 2026-12-02
 
 v3.2.12 全局日志落地 + 登录真实报错码 + 设备识别 URL 修复

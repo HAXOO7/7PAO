@@ -199,8 +199,10 @@ class Client:
         now_ms = int(time.time() * 1000)
         nonce = uuid_v4()
         d = self.device
-        # 对齐 Neko：DeviceId 发 uuid v4 大写带横线（36 字符）；持久化仍 32 位裸 hex
-        _did = _to_uuid_v4_upper(d.device_id)
+        # DeviceId 发持久化的原样 32 位裸 hex（与 3.2.10 一致）。
+        # 3.2.11 曾改成 uuid v4 大写带横线，服务端把新格式当陌生设备触发 10121 锁号，
+        # 现回退：保持 32 位裸 hex，服务端认得旧设备，不触发异地风控。
+        _did = d.device_id
         _suffix = "iOS" if d.platform == "ios" else "android"
         _custom = "%s_%s_sportsWorld_campus" % (_did, _suffix)
         headers = {
@@ -226,11 +228,11 @@ class Client:
             "CustomDeviceId": _custom,
         }
         if self.creds.uid:
-            headers["uid"] = self.creds.uid
+            headers["uid"] = str(self.creds.uid)
             # 对齐 Neko：studentId 恒等于 uid（Android/iOS 请求头键集都有）
-            headers["studentId"] = self.creds.uid
+            headers["studentId"] = str(self.creds.uid)
         if self.creds.token:
-            headers["token"] = self.creds.token
+            headers["token"] = str(self.creds.token)
 
         sign_fields = {
             "timeStamp": str(now_ms),

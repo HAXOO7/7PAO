@@ -1338,8 +1338,16 @@ async function initObserve() {
     document.getElementById('obs-logout-btn').addEventListener('click', async () => {
         const c = obsCreds();
         if (c.phone) {
-            try { await obsFetch('/api/observe/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: c.phone }) }); }
-            catch (e) { /* 忽略 */ }
+            let serverOk = false;
+            try {
+                const r = await obsFetch('/api/observe/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: c.phone }) });
+                serverOk = r.server_logout === true;
+            } catch (e) { /* 忽略 */ }
+            obsClearCreds();
+            document.getElementById('obs-logout-btn').disabled = true;
+            obsSetState(document.getElementById('obs-state'), true,
+                (serverOk ? '✓ 已彻底登出（服务端在线已清）' : '⚠ 已退出本地（服务端登出未确认）') + '；设备指纹保留');
+            return;
         }
         obsClearCreds();
         document.getElementById('obs-logout-btn').disabled = true;
