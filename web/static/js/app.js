@@ -1625,7 +1625,17 @@ function _devSyncToForm() {
         const pp = document.getElementById('dev-shell-ppixel').value; if (pp) set('single-device-ppixel', pp);
         const lp = document.getElementById('dev-shell-lpixel').value; if (lp) set('single-device-lpixel', lp);
     }
-    // 城市/海拔/参考/形态保持生成表单原值（本栏为展示+外壳管理）
+    // 保存全局配置后，把全局值回显到单文件生成表单（所见即所得：
+    // 配速区间/城市/海拔/参考/形态/输出 同步过去，生成时后端 _merge_global_profile
+    // 也用同一份全局值，前后端一致）
+    set('single-city', document.getElementById('dev-city') ? document.getElementById('dev-city').value : '冰岛');
+    set('single-alt-min', document.getElementById('dev-alt-min') ? document.getElementById('dev-alt-min').value : '');
+    set('single-alt-max', document.getElementById('dev-alt-max') ? document.getElementById('dev-alt-max').value : '');
+    set('single-ref', document.getElementById('dev-ref') ? document.getElementById('dev-ref').value : '');
+    set('single-pace-min', document.getElementById('dev-pace-min') ? document.getElementById('dev-pace-min').value : '');
+    set('single-pace-max', document.getElementById('dev-pace-max') ? document.getElementById('dev-pace-max').value : '');
+    set('single-pace-profile', document.getElementById('dev-pace-profile') ? document.getElementById('dev-pace-profile').value : 'shape');
+    set('single-output-format', document.getElementById('dev-outfmt') ? document.getElementById('dev-outfmt').value : 'fit');
 }
 async function devApplyShell() {
     _devSyncToForm();
