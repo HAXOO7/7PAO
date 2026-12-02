@@ -103,6 +103,9 @@ class DeviceProfile:
         self.wifi_mac = ""
         self.imei = ""
         self.custom_device_id = ""
+        # 识别真机 / 选中历史设备时，显式覆盖 DeviceId 用的 device_id（默认空=用持久化）。
+        # 与 custom_device_id（派生字段，勿混用）区分。
+        self.device_id_override = ""
         self.app_install_time = 0
         self.app_update_time = 0
         self.cpu_model = "arm64-v8a"
@@ -296,7 +299,9 @@ class Client:
         # DeviceId 发持久化的原样 32 位裸 hex（与 3.2.10 一致）。
         # 3.2.11 曾改成 uuid v4 大写带横线，服务端把新格式当陌生设备触发 10121 锁号，
         # 现回退：保持 32 位裸 hex，服务端认得旧设备，不触发异地风控。
-        _did = d.device_id
+        # 识别到的真机 / 选中的历史设备 device_id 覆盖（custom_device_id 非空时优先），
+        # 让"套用设备历史"真正用于提交指纹（安全稳定）。
+        _did = (getattr(d, "device_id_override", "") or "").strip() or d.device_id
         _suffix = "iOS" if d.platform == "ios" else "android"
         _custom = "%s_%s_sportsWorld_campus" % (_did, _suffix)
         headers = {

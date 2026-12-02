@@ -82,6 +82,11 @@ def fetch_rank(client: Client, kind: str = "main", rtype: int = 1, sort: int = 1
                     "dateRange": rtype}
         else:  # main
             path, host = RANK_MAIN_PATH, "discovery"
+            # 对齐 Neko：main 榜 date 为空时默认当天（YYYY-MM-DD），
+            # 空串会导致服务端路由 404
+            if not date:
+                import datetime as _dt
+                date = _dt.date.today().strftime("%Y-%m-%d")
             body = {"unid": unid, "type": rtype, "sortType": sort,
                     "date": date, "gender": gender}
         raw = client.request("POST", c.HOSTS[host] + path, body)

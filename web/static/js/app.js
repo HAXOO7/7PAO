@@ -1542,6 +1542,8 @@ async function loadDeviceInfo() {
         set('dev-alt-min', p.altitude_min || '');
         set('dev-alt-max', p.altitude_max || '');
         set('dev-ref', p.ref_rrid || '');
+        set('dev-pace-min', p.pace_min || '');
+        set('dev-pace-max', p.pace_max || '');
         set('dev-pace-profile', p.pace_profile || 'shape');
         set('dev-outfmt', p.output_format || 'fit');
         // E1：设备 id 跟当前登录账号走（没登录=全局默认）
@@ -1573,6 +1575,8 @@ function _devCollectProfile() {
         altitude_min: gv('dev-alt-min'),
         altitude_max: gv('dev-alt-max'),
         ref_rrid: gv('dev-ref'),
+        pace_min: gv('dev-pace-min'),
+        pace_max: gv('dev-pace-max'),
         pace_profile: gv('dev-pace-profile') || 'shape',
         output_format: gv('dev-outfmt') || 'fit',
     };
@@ -1641,6 +1645,7 @@ function devResetDefaults() {
     set('single-output-format', 'fit');
     const p = document.getElementById('dev-preset'); if (p) p.value = 'android_redmi';
     ['dev-shell-model','dev-shell-brand','dev-shell-osver','dev-shell-ppixel','dev-shell-lpixel'].forEach(id => set(id, ''));
+    set('dev-pace-min', ''); set('dev-pace-max', '');
     _devSyncToForm();
     const resEl = document.getElementById('dev-detect-result');
     if (resEl) resEl.textContent = '√ 已恢复默认（Android·红米 / 冰岛 / 海拔自动 / 参考自动 / 前快中慢末冲 / FIT）';

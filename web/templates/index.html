@@ -124,6 +124,9 @@
                                 <div class="alt-row"><input type="number" id="dev-alt-min" class="obs-field" placeholder="92"><span>~</span><input type="number" id="dev-alt-max" class="obs-field" placeholder="108"></div>
                             </div>
                             <div class="dev-cfg-row"><label>参考记录 rrid（留空自动达标）</label><input type="text" id="dev-ref" class="obs-field" placeholder="留空自动"></div>
+                            <div class="dev-cfg-row"><label>配速区间（最快~最慢 min/km，留空按默认）</label>
+                                <div class="alt-row"><input type="number" id="dev-pace-min" class="obs-field" step="0.1" placeholder="最快 如 7.0"><span>~</span><input type="number" id="dev-pace-max" class="obs-field" step="0.1" placeholder="最慢 如 9.0"></div>
+                            </div>
                             <div class="dev-cfg-row"><label>配速形态（每公里起伏）</label>
                                 <select id="dev-pace-profile" class="obs-field">
                                     <option value="shape" selected>前快·中慢·末冲（默认）</option>

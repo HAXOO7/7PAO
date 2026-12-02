@@ -201,6 +201,7 @@ def create_app() -> Flask:
     # 全局设备配置（B1：A/B/C/D 共用）+ 账号 scope 设备 id（E1）
     app.add_url_rule("/api/device-profile", "device_profile_get", device_profile_get, methods=["GET"])
     app.add_url_rule("/api/device-profile", "device_profile_save", device_profile_save, methods=["POST"])
+    app.add_url_rule("/api/device-history", "device_history", device_history, methods=["GET"])
 
     _install_security(app)
 
@@ -909,7 +910,7 @@ def _build_submit_device(uid, data):
                       custom=(None if isinstance(preset, str) else preset))
     _dc = (data.get("device_custom") or "").strip()
     if _dc:
-        flow.device.custom_device_id = _dc
+        flow.device.device_id_override = _dc
     return flow, (preset if isinstance(preset, str) else "custom-shell")
 
 
@@ -965,7 +966,7 @@ def detect_device():
     if not phone or not password:
         return jsonify({"ok": False, "error": "缺少账号/密码"}), 400
     try:
-        from src.submit import platform_login, Client
+        from src.submit import platform_login, Client, SubmitFlow
         from src.submit.const import HOSTS
         dev_preset = request.args.get("device_preset") or "android_redmi"
         flow0 = SubmitFlow(uid=phone, allow_submit=False, preset=dev_preset)
@@ -1004,6 +1005,30 @@ def detect_device():
                     "last_active_ms": int(getattr(local_dev, "app_install_time", 0) or 0),
                     "source": "local_persisted",
                 })
+            # 追加本地持久化过的其他设备（曾登录过的，去重 device_id）
+            try:
+                _seen = {d["device_id"] for d in devices if d.get("device_id")}
+                import glob as _glob
+                _base = os.path.join(os.path.expanduser("~"), ".codex007")
+                for _f in sorted(_glob.glob(os.path.join(_base, ".codex007-device-id*"))):
+                    _name = os.path.basename(_f)
+                    try:
+                        _did = open(_f, "r", encoding="utf-8").read().strip()
+                    except OSError:
+                        _did = ""
+                    if not _did or _did in _seen:
+                        continue
+                    _scope = _name[len(".codex007-device-id-"):] if _name.startswith(".codex007-device-id-") else ""
+                    _seen.add(_did)
+                    devices.append({
+                        "device_id": _did,
+                        "platform": "android",
+                        "device_name": "历史登录设备" + (("（账号…%s）" % _scope[-4:]) if _scope else "（全局）"),
+                        "has_token": os.path.isfile(_f + ".token"),
+                        "source": "local_history",
+                    })
+            except Exception:  # noqa: BLE001 - 历史扫描失败不阻塞识别
+                pass
             if profile:
                 return jsonify({
                     "ok": True, "uid": sess["uid"], "devices": devices,
@@ -1094,6 +1119,7 @@ _DEV_PROFILE_DEFAULTS = {
     "city": "冰岛",
     "altitude_min": "", "altitude_max": "",
     "ref_rrid": "",
+    "pace_min": "", "pace_max": "",
     "pace_profile": "shape",
     "output_format": "fit",
 }
@@ -1133,22 +1159,40 @@ def _merge_global_profile(data: dict, config) -> None:
     """B1：把全局设备配置作为基础填进 config；请求里显式给的字段优先覆盖。
     这样 A/B/C/D 生成 + 直接提交，改一次设备信息 tab 就全局跟随。"""
     prof = _load_dev_profile()
-    # 请求体里没给/空的，用全局配置补
+    # 设备外壳：请求没显式给预设才用全局（预设/自定义/外壳字段）
     if not (data.get("device_preset") or "").strip():
         config.device_preset = prof.get("device_preset") or "android_redmi"
         if (prof.get("device_custom") or "").strip():
             config.device_custom = prof.get("device_custom")
-        # 自定义外壳：shell_model/shell_brand 写入 config（提交时 build_shell 用）
-        config.pace_profile = (prof.get("pace_profile") or "shape")
+    # 城市/海拔/参考/形态/输出：请求没显式覆盖就补全局（与预设判断解耦，
+    # 修"GUI 总传预设导致全局城市/海拔/形态/输出不生效"的 bug）
+    if not (data.get("city") or "").strip():
         config.city = prof.get("city") or "冰岛"
-        _alt_min = (prof.get("altitude_min") or "").strip()
-        _alt_max = (prof.get("altitude_max") or "").strip()
-        if _alt_min or _alt_max:
-            config.altitude_range = _parse_altitude_range(_alt_min, _alt_max)
-        if (prof.get("ref_rrid") or "").strip():
-            config.ref_rrid = prof.get("ref_rrid")
-        if (prof.get("output_format") or "").strip():
-            config.output_format = prof.get("output_format")
+    _alt_min = str(prof.get("altitude_min") or "").strip()
+    _alt_max = str(prof.get("altitude_max") or "").strip()
+    if (not data.get("altitude_min") and not data.get("altitude_max")) and (_alt_min or _alt_max):
+        config.altitude_range = _parse_altitude_range(_alt_min, _alt_max)
+    if not (data.get("ref_rrid") or "").strip() and (prof.get("ref_rrid") or "").strip():
+        config.ref_rrid = prof.get("ref_rrid")
+    if not (data.get("pace_profile") or "").strip():
+        config.pace_profile = prof.get("pace_profile") or "shape"
+    if not (data.get("output_format") or "").strip():
+        config.output_format = prof.get("output_format") or "fit"
+    # 配速区间：全局配置填了则补进 config（请求体没显式给区间时才用）
+    _gp_min = str(prof.get("pace_min") or "").strip()
+    _gp_max = str(prof.get("pace_max") or "").strip()
+    if not (data.get("single_pace_min") or data.get("single_pace_max")
+            or data.get("min_pace") or data.get("max_pace")):
+        if _gp_min:
+            try:
+                config.min_pace = float(_gp_min)
+            except ValueError:
+                pass
+        if _gp_max:
+            try:
+                config.max_pace = float(_gp_max)
+            except ValueError:
+                pass
 
 
 def device_profile_get():
@@ -1171,6 +1215,39 @@ def device_profile_get():
         except Exception:  # noqa: BLE001
             prof["device_id_account"] = ""
     return jsonify({"ok": True, **prof})
+
+
+def device_history():
+    """GET /api/device-history：列出本地持久化过的设备指纹（曾登录过的设备）。
+
+    服务端设备列表接口已下线，改扫本地 ~/.codex007/ 下的 device-id 文件
+    （含账号 scope 的 .codex007-device-id-<sha8>）+ .token 文件。
+    返回 {ok, devices:[{device_id, scope, has_token, path}], count}。
+    GUI 据此可列出"之前登录过的设备"，自定义直接选。
+    """
+    from src.submit.client import short_hash
+    import glob
+    base = os.path.join(os.path.expanduser("~"), ".codex007")
+    devices = []
+    if os.path.isdir(base):
+        # 全局 + 账号 scope 的 device-id 文件
+        for f in sorted(glob.glob(os.path.join(base, ".codex007-device-id*"))):
+            name = os.path.basename(f)
+            scope = ""
+            if name.startswith(".codex007-device-id-"):
+                scope = name[len(".codex007-device-id-"):]
+            try:
+                did = open(f, "r", encoding="utf-8").read().strip()
+            except OSError:
+                did = ""
+            has_tok = os.path.isfile(f + ".token")
+            devices.append({
+                "device_id": did,
+                "scope": scope,
+                "has_token": has_tok,
+                "path": f,
+            })
+    return jsonify({"ok": True, "devices": devices, "count": len(devices)})
 
 
 def device_profile_save():
@@ -1272,7 +1349,7 @@ def direct_submit():
                           preset=_spreset, custom=_sshell)
         _dc2 = (data.get("device_custom") or "").strip()
         if _dc2:
-            flow.device.custom_device_id = _dc2
+            flow.device.device_id_override = _dc2
         flow.client.with_credentials(uid=sess["uid"], token=sess["token"],
                                      unid=sess.get("unid"))
         res = flow.run(points, total_time, total_dist, total_steps,
