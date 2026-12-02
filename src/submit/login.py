@@ -94,6 +94,8 @@ def _password_login(client: Client, username: str, password: str, run_uuid: str,
         raise ProtocolError("登录成功但缺 uid/token: %s"
                             % truncate(json.dumps(redact_json(v), ensure_ascii=False), 200))
     client.with_credentials(uid=uid, token=token, unid=data.get("unid"))
+    # 持久化 token，供下次登录前自动登出旧会话（解 10121）
+    client.save_persisted_token(token)
     return {"uid": uid, "token": token, "unid": data.get("unid")}
 
 
@@ -105,6 +107,8 @@ def login(client: Client, phone: str, password: str, log=print) -> dict:
     """
     username = phone
     run_uuid = str(_uuid.uuid4())
+    # 解 10121 死锁：先登出该 scope 旧会话（若持久化有 token），再走登录
+    client.logout_old_session(log)
     log("[login] 检查免验证码（%s）..." % (username[:3] + "****" + username[-4:]))
     skip = _gee_check(client, username, log)
     if not skip:

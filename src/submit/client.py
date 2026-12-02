@@ -109,8 +109,12 @@ class DeviceProfile:
         self.hw_headers = hw_headers
         base = base_dir or os.path.join(os.path.expanduser("~"), ".codex007")
         os.makedirs(base, exist_ok=True)
+        self._base_dir = base
+        self.scope = scope
         self.device_id = self._persistent_device_id(base, scope)
         self._fill_derived_identity()
+        self.device_id_path = os.path.join(
+            base, _DEVICE_ID_FILE if not scope else "%s-%s" % (_DEVICE_ID_FILE, short_hash(scope)))
 
     def _persistent_device_id(self, base: str, scope: str) -> str:
         name = _DEVICE_ID_FILE if not scope else "%s-%s" % (_DEVICE_ID_FILE, short_hash(scope))
@@ -193,6 +197,96 @@ class Client:
         self.creds.token = token
         self.creds.unid = unid
         return self
+
+    # ---- token 持久化（登录前自动登出旧会话，解 10121 死锁）----
+
+    def _token_path_for(self, did_file: str) -> str:
+        """token 文件路径：与 device_id 文件同目录同名 .token。"""
+        return did_file + ".token"
+
+    def load_persisted_token(self) -> str:
+        """读该 scope 持久化的旧 token（若有）。读失败返回空串。"""
+        p = self._token_path_for(self.device.device_id_path)
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                txt = f.read().strip()
+            # 兼容：JSON {"uid":..,"token":..} 或纯 token 旧格式
+            if txt.startswith("{"):
+                try:
+                    import json as _j
+                    return (_j.loads(txt).get("token") or "").strip()
+                except ValueError:
+                    return ""
+            return txt
+        except OSError:
+            return ""
+
+    def load_persisted_creds(self) -> tuple:
+        """读该 scope 持久化的 (uid, token)。无文件返回 ("", "")。"""
+        p = self._token_path_for(self.device.device_id_path)
+        try:
+            txt = open(p, "r", encoding="utf-8").read().strip()
+            if txt.startswith("{"):
+                import json as _j
+                d = _j.loads(txt)
+                return (str(d.get("uid") or ""), (d.get("token") or "").strip())
+            return ("", txt)  # 旧格式：只有 token，uid 未知
+        except (OSError, ValueError):
+            return ("", "")
+
+    def save_persisted_token(self, token: str) -> None:
+        """登录成功后持久化 token（JSON 存 uid+token），供下次自动登出旧会话。"""
+        p = self._token_path_for(self.device.device_id_path)
+        try:
+            os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+            import json as _j
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(_j.dumps({"uid": self.creds.uid or "", "token": token or ""},
+                                 separators=(",", ":")))
+            try:
+                os.chmod(p, 0o600)
+            except OSError:
+                pass
+        except OSError as e:
+            print("[client] token 持久化失败 %s: %r" % (p, e))
+
+    def clear_persisted_token(self) -> None:
+        p = self._token_path_for(self.device.device_id_path)
+        try:
+            if os.path.exists(p):
+                os.remove(p)
+        except OSError:
+            pass
+
+    def logout_old_session(self, log=print) -> bool:
+        """登录前：若有该 scope 的旧 token，先带它发 /logout 把旧会话踢下线。
+
+        解 10121 死锁：同 device_id 重连时先登出自己再登进来。
+        无论服务端 logout 成功与否，本地 token 文件都清掉，避免带旧 token 进新登录。
+        返回是否成功发出服务端 logout。
+        """
+        old = self.load_persisted_token()
+        if not old:
+            return False
+        # 用持久化的真实 uid+token 发 logout（tokenSign 验签要匹配真实 uid，
+        # 而不是登录前的占位手机号）
+        puid, ptok = self.load_persisted_creds()
+        self.creds.uid = puid or self.creds.uid or "0"
+        self.creds.token = ptok or old
+        # 先清本地，无论服务端 logout 成败都不带旧 token 进新登录
+        self.clear_persisted_token()
+        try:
+            from . import const as c
+            raw = self.request("POST", c.HOSTS["run"] + c.LOGIN_LOGOUT_PATH, {})
+            ok = expect_ok(raw).get("error") == c.CODE_OK
+            log("[login] 已自动登出旧会话（服务端踢下线）" if ok
+                else "[login] 旧会话登出未确认（可能已超时），继续登录")
+            return bool(ok)
+        except Exception as e:  # noqa: BLE001
+            log("[login] 旧会话登出异常（%s），继续登录" % e)
+            return False
+        finally:
+            self.creds.token = None
 
     def build_headers(self):
         """组装设备头 + 鉴权头 + tokenSign + headerSign。返回 (headers, session)。"""

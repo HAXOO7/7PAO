@@ -138,6 +138,12 @@ def logout(phone: str) -> bool:
             server_ok = True
         except Exception:  # noqa: BLE001 - 服务端登出失败仍要清本地（不崩 GUI）
             server_ok = False
+    # 清掉该 scope 持久化的 token 文件，避免下次登录前自动登出带出已失效旧 token
+    try:
+        if hit is not None:
+            hit[0].clear_persisted_token()
+    except Exception:  # noqa: BLE001
+        pass
     _SESSIONS.pop(key, None)
     return server_ok
 
