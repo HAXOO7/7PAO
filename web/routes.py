@@ -86,6 +86,33 @@ def _init_tracks_cache() -> None:
     logger.info("轨迹缓存初始化完成，共 %d 条", len(_tracks_cache))
 
 
+def _attach_file_logger() -> None:
+    """把 logger 输出落盘到 desktop.log（与 observe.get_log_tail 读取同一文件）。
+
+    全局化日志：web 服务里所有 logger.info/warning/error（登录、生成、上传、
+    设备、参考、观察层）都会写进这个文件，日志 tab 任意刷新都能看到最新。
+    幂等：已挂过 FileHandler 则不再重复挂。
+    """
+    root = logging.getLogger()
+    if not getattr(root, "_codex007_file_handler", False):
+        log_path = os.path.join(paths.get_writable_base(), "desktop.log")
+        try:
+            os.makedirs(os.path.dirname(log_path), exist_ok=True)
+            handler = logging.FileHandler(log_path, encoding="utf-8")
+            handler.setFormatter(
+                logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+                                  datefmt="%Y-%m-%d %H:%M:%S"))
+            root.addHandler(handler)
+            root._codex007_file_handler = True
+            if root.level == logging.NOTSET or root.level > logging.INFO:
+                root.setLevel(logging.INFO)
+        except Exception as e:  # noqa: BLE001 - 日志写不进去不影响主流程
+            try:
+                print("[logging] 无法写 desktop.log: %s" % e)
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def create_app() -> Flask:
     """创建并配置 Flask 应用
 
@@ -93,6 +120,10 @@ def create_app() -> Flask:
         配置好的 Flask 应用实例
     """
     global _config_manager, _template_manager
+
+    # 全局日志：所有 logger（登录/生成/上传/设备/参考）同时写 desktop.log，
+    # 供「日志」tab 的 get_log_tail 读取（之前只输出到 stdout，文件不存在导致 tab 空白）。
+    _attach_file_logger()
 
     # 只读资源根目录（源码模式为仓库根，frozen 模式为打包资源目录）
     project_root = paths.get_resource_root()
@@ -946,7 +977,10 @@ def detect_device():
         client.with_credentials(uid=sess["uid"], token=sess["token"], unid=sess.get("unid"))
         # 拉设备列表（只读）；接口路径按 v7 协议，缺失字段安全回退
         try:
-            raw = client.request("POST", HOSTS["run"] + "/api/v78/user/device/list", {})
+            # B2：旧 /api/v78/user/device/list 已下线（404）。改走 Neko 现行
+            # /api/v41/user/HomePageInfo（登录 profile，含 uid 侧身份）；设备
+            # 指纹用本地持久化的 device_id 兜底（Neko 亦如此，不靠服务端设备列表）。
+            raw = client.request("POST", HOSTS["run"] + "/api/v41/user/HomePageInfo", {})
             from src.submit.client import expect_ok
             biz = expect_ok(raw)
             data = biz.get("data") or {}
@@ -954,14 +988,27 @@ def detect_device():
                 import json as _json
                 try: data = _json.loads(data)
                 except Exception: data = {}
-            arr = data.get("list") or data.get("devices") or []
+            # 本地持久化 device_id（与提交一致，Neko 同样不靠服务端设备列表）
+            try:
+                from src.submit.client import DeviceProfile as _DP
+                local_dev = _DP(scope=phone)
+            except Exception:  # noqa: BLE001
+                local_dev = None
+            profile = data if isinstance(data, dict) else {}
             devices = []
-            for d in arr:
+            if local_dev is not None:
                 devices.append({
-                    "device_id": str(d.get("deviceId") or d.get("device_id") or ""),
-                    "platform": str(d.get("osType") or d.get("platform") or ""),
-                    "device_name": str(d.get("deviceName") or d.get("device_name") or ""),
-                    "last_active_ms": int(d.get("lastActiveTime") or d.get("last_active_ms") or 0),
+                    "device_id": local_dev.device_id,
+                    "platform": local_dev.platform,
+                    "device_name": local_dev.device_name,
+                    "last_active_ms": int(getattr(local_dev, "app_install_time", 0) or 0),
+                    "source": "local_persisted",
+                })
+            if profile:
+                return jsonify({
+                    "ok": True, "uid": sess["uid"], "devices": devices,
+                    "count": len(devices),
+                    "profile": {k: profile.get(k) for k in ("name", "weight", "uid") if k in profile},
                 })
             return jsonify({"ok": True, "uid": sess["uid"], "devices": devices, "count": len(devices)})
         except Exception as e:  # noqa: BLE001
@@ -1279,10 +1326,11 @@ def obs_login():
     password = str(data.get("password") or "")
     if not phone or not password:
         return jsonify({"ok": False, "error": "缺少手机号或密码"}), 400
-    res = web_observe.login(phone, password)
-    if res is None:
-        return jsonify({"ok": False, "error": "登录失败（凭据错误 / 接口不可用 / 极验未通过）"}), 401
-    return jsonify({"ok": True, "uid": res.get("uid"), "unid": res.get("unid"), "token": res.get("token")})
+    # B3：用 login_detail 拿真实失败原因（10121 多端锁 / 10175 账号密码错 / …）
+    detail = web_observe.login_detail(phone, password)
+    if not detail.get("ok"):
+        return jsonify({"ok": False, "error": detail.get("error") or "登录失败"}), 401
+    return jsonify({"ok": True, "uid": detail.get("uid"), "unid": detail.get("unid"), "token": detail.get("token")})
 
 
 def obs_logout():

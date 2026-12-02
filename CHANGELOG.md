@@ -2,6 +2,14 @@
 
 本项目所有显著变更记录于此。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.2.12] - 2026-12-02
+
+v3.2.12 全局日志落地 + 登录真实报错码 + 设备识别 URL 修复
+- 全局日志（desktop.log）：web 服务启动时把 logger 输出同时写进 `desktop.log`（与日志 tab 的 `get_log_tail` 读同一文件）。之前只输出到 stdout，文件不存在 → 日志 tab 显示「desktop.log 不存在」。现在登录/生成/上传/设备/参考/观察层全部操作落盘，日志 tab 任意刷新可见。`get_log_tail` 新增去掉 `%(asctime)s [LEVEL] name:` 前缀再判定 √/×/⚠ 着色。
+- B3 登录真实报错码：`obs_login` 改用 `login_detail`，失败时透传真实原因——`10121`（多端登录锁定，等约 1h 或原设备退出）、`10175`（账号/密码错误）、`10003`（极验未通过），不再只显示笼统「凭据错误/接口不可用/极验未通过」。GBK 乱码消息自动解码回中文。
+- B2 设备识别 URL 修复：`/api/detect-device` 原用过时 `/api/v78/user/device/list`（已 404）。改走 Neko 现行 `/api/v41/user/HomePageInfo`（登录 profile）+ 本地持久化 device_id 兜底（Neko 亦不依赖服务端设备列表，device_id 由本地生成/持久化）。不再死在 404。
+- 全量测试 142 passed。
+
 ## [3.2.11] - 2026-12-01
 
 v3.2.11 登录协议对齐 Neko 现行链（修复 404）+ 设备标识格式规范化（UUID 大写 / CustomDeviceId 后缀 / studentId）

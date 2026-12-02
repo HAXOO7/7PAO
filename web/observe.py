@@ -20,6 +20,7 @@ from src.submit import (
     Client, DeviceProfile, platform_login,
     records as rec_mod, observe as obs_mod, gates, textlog,
 )
+from src.submit.client import ProtocolError
 
 # 进程内登录会话：login -> (Client, {"uid","token","unid"})
 _SESSIONS: Dict[str, tuple] = {}
@@ -29,6 +30,52 @@ _MAX_SESSIONS = 8
 _LOG_MAX_LINES = 2000
 # 日志行着色前缀
 _LOG_MARK_RE = re.compile(r"^([√×⚠])\s*(.*)$")
+# 去掉 logging 时间戳/级别前缀，把 √/×/⚠ 标记还原到行首再判定着色
+_LOG_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[\w+\] [^:]+:\s*")
+
+
+def _strip_log_prefix(text: str) -> str:
+    """去掉「YYYY-MM-DD HH:MM:SS [LEVEL] name: 」前缀（无则原样返回）。"""
+    return _LOG_PREFIX_RE.sub("", text or "", count=1)
+
+
+def _login_reason(phone: str, password: str) -> str:
+    """登录失败原因（B3：把真实 error code 透传给 GUI，不再是笼统兜底）。"""
+    phone = (phone or "").strip()
+    try:
+        client = Client(DeviceProfile(scope=phone))
+        client.with_credentials(uid=phone)
+        sess = platform_login(client, phone, password, log=lambda *_: None)
+        client.with_credentials(uid=sess["uid"], token=sess["token"], unid=sess.get("unid"))
+        return ""
+    except ProtocolError as e:
+        return _decode_protocol_reason(str(e))
+    except Exception as e:  # noqa: BLE001
+        return "接口不可用: %s" % type(e).__name__
+
+
+def _decode_protocol_reason(msg: str) -> str:
+    """把 ProtocolError 里的 error code 翻成可读原因（10121 多端锁 / 10175 账号密码错等）。"""
+    import re as _re
+    m = _re.search(r"error=(\d+)", msg or "")
+    code = m.group(1) if m else ""
+    known = {
+        "10121": "多端登录锁定（账号已在其他设备登录，需等约 1 小时或原设备退出）",
+        "10175": "账号或密码错误",
+        "10003": "极验校验未通过",
+    }
+    if code in known:
+        return "登录失败 code=%s：%s" % (code, known[code])
+    # 尝试把 GBK 乱码消息解回中文
+    g = _re.search(r"message=([^)]*)", msg or "")
+    tail = ""
+    if g:
+        raw = g.group(1)
+        try:
+            tail = " " + raw.encode("latin-1", "ignore").decode("gbk", "replace")
+        except Exception:  # noqa: BLE001
+            tail = ""
+    return ("登录失败 code=%s%s" % (code, tail)).strip() if code else ("登录失败（接口不可用/校验未通过）")
 
 
 def _safe_client(phone: str, password: str):
@@ -60,6 +107,16 @@ def login(phone: str, password: str) -> Optional[dict]:
         return None
     info = _SESSIONS[(phone or "").strip()][1]
     return {"uid": info["uid"], "unid": info.get("unid"), "token": textlog.mask(info.get("token") or "")}
+
+
+def login_detail(phone: str, password: str) -> dict:
+    """B3：登录并返回 {ok, error?}。失败时 error 带真实原因（10121/10175/… 而非笼统兜底）。
+    成功时复用 login() 的会话。"""
+    info = login(phone, password)
+    if info is not None:
+        return {"ok": True, **info}
+    reason = _login_reason(phone, password)
+    return {"ok": False, "error": reason}
 
 
 def logout(phone: str) -> None:
@@ -137,13 +194,15 @@ def get_log_tail(max_lines: int = _LOG_MAX_LINES) -> dict:
     for raw in tail:
         text = raw.rstrip("\n")
         kind = "plain"
-        m = _LOG_MARK_RE.match(text)
+        # 去掉 logging 前缀「2026-.. [LEVEL] name: 」，让 √/×/⚠ 标记回到行首再判定
+        body = _strip_log_prefix(text)
+        m = _LOG_MARK_RE.match(body)
         if m:
             kind = {"√": "ok", "×": "err", "⚠": "warn"}[m.group(1)]
-            text = m.group(2)
-        elif "失败" in text or "错误" in text:
+            body = m.group(2)
+        elif "失败" in body or "错误" in body:
             kind = "err"
-        elif "成功" in text:
+        elif "成功" in body:
             kind = "ok"
-        out.append({"text": text, "kind": kind})
+        out.append({"text": body, "kind": kind})
     return {"available": True, "path": path, "lines": out}
