@@ -106,6 +106,7 @@ class TrackGenerator:
         target_distance_km: float,
         points_per_km: int = 50,
         enable_randomness: bool = True,
+        anchor: Optional[tuple] = None,
     ) -> List[GeoPoint]:
         """生成光滑的轨迹。
 
@@ -116,6 +117,8 @@ class TrackGenerator:
             target_distance_km: 目标距离（公里）。
             points_per_km: 每公里的轨迹点数。
             enable_randomness: 是否启用随机浮动。
+            anchor: 可选 (lat, lng) 锚点。给了则把整条轨迹平移到该经纬度
+                （保持形状/距离不变，只挪位置），使提交坐标与城市锚点一致。
 
         Returns:
             轨迹点列表。
@@ -156,6 +159,10 @@ class TrackGenerator:
         # 光滑处理
         track_points = self._smooth_track(track_points)
 
+        # 锚点平移：把整条轨迹挪到指定经纬度（保持形状/距离，只挪位置）
+        if anchor is not None:
+            track_points = self._translate_to_anchor(track_points, anchor)
+
         logger.info(
             "生成光滑轨迹: 目标 %.2f km, %d 个点",
             target_distance_km,
@@ -163,6 +170,24 @@ class TrackGenerator:
         )
 
         return track_points
+
+    def _translate_to_anchor(self, track_points: List[GeoPoint],
+                            anchor: tuple) -> List[GeoPoint]:
+        """把整条轨迹平移到锚点经纬度（保持形状，不改变距离/配速）。
+
+        用轨迹质心作为基准，算出到锚点的经纬度增量，整体平移。
+        保证提交坐标落在指定城市，城市+坐标一致（Neko anchor 对齐）。
+        """
+        lat, lng = float(anchor[0]), float(anchor[1])
+        if not track_points:
+            return track_points
+        clat = sum(p.latitude for p in track_points) / len(track_points)
+        clng = sum(p.longitude for p in track_points) / len(track_points)
+        dlat = lat - clat
+        dlng = lng - clng
+        return [GeoPoint(longitude=p.longitude + dlng,
+                         latitude=p.latitude + dlat)
+                for p in track_points]
 
     def _generate_interpolated_track(self, points_per_lap: int) -> List[GeoPoint]:
         """生成插值轨迹点。

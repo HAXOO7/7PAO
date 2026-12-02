@@ -271,6 +271,10 @@ class GenerationConfig:
     device_custom: str = ""
     # 城市（提交 body 的 address 异地锚点，默认「冰岛」）
     city: str = "冰岛"
+    # 起点经纬度锚点（Neko anchor_lat/lon 对齐）：填了则轨迹整体平移到该点，
+    # 提交坐标+城市一致；默认空（提交校验会拦，逼填真实位置）。
+    anchor_lat: Optional[float] = None
+    anchor_lng: Optional[float] = None
     # 参考记录 rrid（手动挑真实跑的；空=自动选达标）
     ref_rrid: str = ""
     # 生成后直接走 review 提交流程（看完 Y 确认才传，默认关）

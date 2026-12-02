@@ -12,7 +12,9 @@ class LeafletAdapter {
     constructor(containerId, opts = {}) {
         const interactive = opts.interactive !== false;
         // zoomControl 关闭：默认缩放按钮位于左上角，会与搜索框重叠；缩放用滚轮/双击或「适配视野」
-        const mapOptions = { center: [26.4205, 106.6713], zoom: 17, minZoom: 3, maxZoom: 20, zoomControl: false };
+        // 默认中心 = 冰岛（雷克雅未克 64.1466, -21.9426），与城市默认占位「冰岛」一致；
+        // 用户填了真实经纬度锚点后再 flyTo 到真实位置。
+        const mapOptions = { center: [64.1466, -21.9426], zoom: 5, minZoom: 3, maxZoom: 20, zoomControl: false };
         if (!interactive) {
             Object.assign(mapOptions, { dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false });
         }

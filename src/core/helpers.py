@@ -112,3 +112,52 @@ def generate_start_time(date: datetime.date,
     second = random.randint(0, 59)
 
     return datetime.datetime.combine(date, datetime.time(hour, minute, second))
+
+
+# 城市默认占位值：提交校验时，城市==这个 视为「没认真填」，和空值一样拦截
+# （对齐 Neko：默认城市「大连市」被禁用，必须改真实城市才能提交）。
+DEFAULT_CITY_PLACEHOLDER = "冰岛"
+
+
+def is_configured_location(city: str, lat, lng) -> bool:
+    """城市+经纬度是否已配置成「真实位置」（Neko has_unconfigured_default_location 的反义）。
+
+    判定为「未配置/不能用」的情况（任一成立即 False）：
+      1. 城市为空
+      2. 城市 == 默认占位「冰岛」
+      3. 经纬度任一为空（必填）
+      4. 经纬度超出合法范围
+    全都不成立才返回 True（允许提交/生成）。
+    """
+    c = (city or "").strip()
+    if not c:
+        return False
+    if c == DEFAULT_CITY_PLACEHOLDER:
+        return False
+    if lat in (None, "") or lng in (None, ""):
+        return False
+    try:
+        lat_f, lng_f = float(lat), float(lng)
+    except (TypeError, ValueError):
+        return False
+    if not (-90.0 <= lat_f <= 90.0 and -180.0 <= lng_f <= 180.0):
+        return False
+    return True
+
+
+def location_block_reason(city: str, lat, lng) -> str:
+    """未配置城市/经纬度时，给提交拦截用的中文原因（对齐 Neko 报错文案）。"""
+    c = (city or "").strip()
+    if not c:
+        return "缺少城市：请填写本次跑步所在城市（不能留空，也不能用默认「冰岛」）"
+    if c == DEFAULT_CITY_PLACEHOLDER:
+        return "城市仍是默认占位「冰岛」：请改成真实城市再提交（对齐 Neko：默认城市禁止用作真实位置）"
+    if lat in (None, "") or lng in (None, ""):
+        return "缺少经纬度：请填写起点纬度/经度（必填，不能空）"
+    try:
+        lat_f, lng_f = float(lat), float(lng)
+    except (TypeError, ValueError):
+        return "经纬度格式错误：需填数字（纬度 -90~90，经度 -180~180）"
+    if not (-90.0 <= lat_f <= 90.0 and -180.0 <= lng_f <= 180.0):
+        return "经纬度超出范围：纬度 -90~90，经度 -180~180"
+    return ""

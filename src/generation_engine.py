@@ -334,8 +334,12 @@ class GenerationEngine:
         # 生成轨迹点
         trackpoints = []
         if config.include_track:
+            _anchor = None
+            if config.anchor_lat is not None and config.anchor_lng is not None:
+                _anchor = (config.anchor_lat, config.anchor_lng)
             geo_points = track_gen.generate_smooth_track(
                 distance_km, config.points_per_km,
+                anchor=_anchor,
             )
             trackpoints = track_gen.generate_tcx_trackpoints(
                 geo_points, start_time, duration, pace,

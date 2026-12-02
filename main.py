@@ -236,6 +236,20 @@ def run_brush(args, engine: GenerationEngine, template_manager: TemplateManager)
         overrides["min_pace"] = args.pace
         overrides["max_pace"] = args.pace
     config = template_manager.apply_template(template_id=args.template, overrides=overrides)
+    # 起点经纬度锚点（Neko anchor 对齐）：填了则把轨迹整体平移到该点，
+    # 与 --address 城市保持一致；真提交（--submit/--review）时校验城市+坐标非默认。
+    _do_real = bool(args.do_submit or args.do_review)
+    if _do_real:
+        from src.core.helpers import is_configured_location, location_block_reason
+        _city = (getattr(args, "address", "") or "").strip()
+        if not is_configured_location(_city, args.anchor_lat, args.anchor_lng):
+            print("× 未配置城市/定位锚点，拒绝真提交：")
+            print("  %s" % location_block_reason(_city, args.anchor_lat, args.anchor_lng))
+            print("  请在设备信息里填真实城市（--address）并给 --anchor-lat/--anchor-lng，或改用 dry-run。")
+            return
+    if args.anchor_lat is not None and args.anchor_lng is not None:
+        config.anchor_lat = args.anchor_lat
+        config.anchor_lng = args.anchor_lng
 
     date = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
 
@@ -846,6 +860,11 @@ def main():
     # 实际提交建议覆盖为你学校所在城市（--address 广州 等）。
     brush_parser.add_argument('--address', default='冰岛',
                               help='提交 body 的 address 字段（城市名，默认「冰岛」异地锚点）')
+    # 起点经纬度锚点（Neko anchor 对齐）：真提交时建议填，--address 城市与之保持一致
+    brush_parser.add_argument('--anchor-lat', dest='anchor_lat', type=float, default=None,
+                              help='起点纬度（与 --address 城市一致；真提交建议必填）')
+    brush_parser.add_argument('--anchor-lng', dest='anchor_lng', type=float, default=None,
+                              help='起点经度（与 --address 城市一致；真提交建议必填）')
     brush_parser.add_argument('--login', dest='login_phone', help='登录手机号（配合 --password 拉在线门）')
     brush_parser.add_argument('--password', help='登录密码（与 --login 配对）')
     brush_parser.add_argument('--ref', default='auto',

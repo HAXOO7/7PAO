@@ -1047,6 +1047,9 @@ function collectSingleFormData() {
         ref_rrid: (document.getElementById('single-ref').value || '').trim() || undefined,
         // 体重 kg：填了才传（后端 _merge_global_profile 会补全局值，默认 68）
         weight_kg: (function(){ var v = document.getElementById('single-weight'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        // 起点经纬度锚点（Neko 对齐）：填了则轨迹平移到该点，与城市一致
+        anchor_lat: (function(){ var v = document.getElementById('single-anchor-lat'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        anchor_lng: (function(){ var v = document.getElementById('single-anchor-lng'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         create_report: document.getElementById('single-open-report').checked,
         direct_submit: document.getElementById('single-direct-submit').checked,
     };
@@ -1588,6 +1591,8 @@ async function loadDeviceInfo() {
         set('dev-pace-profile', p.pace_profile || 'shape');
         set('dev-outfmt', p.output_format || 'fit');
         set('dev-weight', p.weight_kg || '68');
+        set('dev-anchor-lat', p.anchor_lat || '');
+        set('dev-anchor-lng', p.anchor_lng || '');
         // E1：设备 id 跟当前登录账号走（没登录=全局默认）
         const didEl = document.getElementById('dev-device-id');
         if (didEl) {
@@ -1622,6 +1627,8 @@ function _devCollectProfile() {
         pace_profile: gv('dev-pace-profile') || 'shape',
         output_format: gv('dev-outfmt') || 'fit',
         weight_kg: gv('dev-weight'),
+        anchor_lat: gv('dev-anchor-lat'),
+        anchor_lng: gv('dev-anchor-lng'),
     };
 }
 // B1：保存全局配置（A/B/C/D 共用）+ 回填 single 表单
@@ -1680,6 +1687,8 @@ function _devSyncToForm() {
     set('single-pace-profile', document.getElementById('dev-pace-profile') ? document.getElementById('dev-pace-profile').value : 'shape');
     set('single-output-format', document.getElementById('dev-outfmt') ? document.getElementById('dev-outfmt').value : 'fit');
     set('single-weight', document.getElementById('dev-weight') ? document.getElementById('dev-weight').value : '');
+    set('single-anchor-lat', document.getElementById('dev-anchor-lat') ? document.getElementById('dev-anchor-lat').value : '');
+    set('single-anchor-lng', document.getElementById('dev-anchor-lng') ? document.getElementById('dev-anchor-lng').value : '');
 }
 async function devApplyShell() {
     _devSyncToForm();

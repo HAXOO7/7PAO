@@ -1143,6 +1143,9 @@ _DEV_PROFILE_DEFAULTS = {
     "shell_model": "", "shell_brand": "", "shell_osver": "",
     "shell_ppixel": "", "shell_lpixel": "",
     "city": "冰岛",
+    # 起点经纬度锚点（Neko anchor_lat/lon 对齐）：轨迹整体平移到这里，
+    # 提交的城市+坐标一致。city 默认「冰岛」是占位，提交前校验会拦截默认值。
+    "anchor_lat": "", "anchor_lng": "",
     "altitude_min": "", "altitude_max": "",
     "ref_rrid": "",
     "pace_min": "", "pace_max": "",
@@ -1195,6 +1198,20 @@ def _merge_global_profile(data: dict, config) -> None:
     # 修"GUI 总传预设导致全局城市/海拔/形态/输出不生效"的 bug）
     if not (data.get("city") or "").strip():
         config.city = prof.get("city") or "冰岛"
+    # 起点经纬度锚点（Neko anchor 对齐）：请求没显式给就补全局 device_profile 的值，
+    # 让轨迹整体平移到该点，提交坐标+城市一致。
+    _lat_req = str(data.get("anchor_lat") or "").strip()
+    _lng_req = str(data.get("anchor_lng") or "").strip()
+    _lat_prof = str(prof.get("anchor_lat") or "").strip()
+    _lng_prof = str(prof.get("anchor_lng") or "").strip()
+    _lat = _lat_req or _lat_prof
+    _lng = _lng_req or _lng_prof
+    if _lat and _lng:
+        try:
+            config.anchor_lat = float(_lat)
+            config.anchor_lng = float(_lng)
+        except ValueError:
+            pass
     _alt_min = str(prof.get("altitude_min") or "").strip()
     _alt_max = str(prof.get("altitude_max") or "").strip()
     if (not data.get("altitude_min") and not data.get("altitude_max")) and (_alt_min or _alt_max):
@@ -1318,6 +1335,17 @@ def direct_submit():
     password = data.get("password") or ""
     if not phone or not password:
         return jsonify({"error": "缺少账号/密码"}), 400
+    # 城市+经纬度一致性校验（Neko 对齐）：城市留空 / ==默认占位「冰岛」/ 经纬度没填
+    # → 直接拦，逼用户填真实城市+定位锚点，避免「默认城市当真实位置」的异地风控。
+    from src.core.helpers import is_configured_location, location_block_reason, DEFAULT_CITY_PLACEHOLDER
+    _city_chk = (data.get("city") or _load_dev_profile().get("city") or "").strip()
+    _lat_chk = (data.get("anchor_lat") or _load_dev_profile().get("anchor_lat") or "").strip()
+    _lng_chk = (data.get("anchor_lng") or _load_dev_profile().get("anchor_lng") or "").strip()
+    if not is_configured_location(_city_chk, _lat_chk, _lng_chk):
+        return jsonify({
+            "error": "未配置城市/定位锚点：%s" % location_block_reason(_city_chk, _lat_chk, _lng_chk),
+            "blocked_reason": "location_not_configured",
+        }), 400
     try:
         from src.submit import platform_login, reference, SubmitFlow
     except Exception as e:  # noqa: BLE001

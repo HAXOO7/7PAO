@@ -140,6 +140,10 @@
                                 <select id="dev-outfmt" class="obs-field"><option value="fit" selected>FIT</option><option value="tcx">TCX</option></select>
                             </div>
                             <div class="dev-cfg-row"><label>体重 kg（官方卡路里/功率用）</label><input type="number" id="dev-weight" class="obs-field" step="0.5" placeholder="68"></div>
+                            <!-- 起点经纬度锚点（Neko anchor 对齐）：填了则轨迹平移到该点，提交城市+坐标一致；
+                                 留空或城市==冰岛(默认)时，提交校验会拦截 -->
+                            <div class="dev-cfg-row"><label>起点纬度（必填，与城市一致）</label><input type="number" id="dev-anchor-lat" class="obs-field" step="0.000001" placeholder="如 31.2304"></div>
+                            <div class="dev-cfg-row"><label>起点经度（必填，与城市一致）</label><input type="number" id="dev-anchor-lng" class="obs-field" step="0.000001" placeholder="如 121.4737"></div>
                         </div>
                         <div class="dev-detect-row" style="margin-top:8px">
                             <button type="button" id="dev-save-profile-btn" class="btn btn-primary btn-sm">保存全局配置（A/B/C/D 共用）</button>
@@ -486,6 +490,14 @@
                                 <div class="form-group">
                                     <label for="single-city">城市 (异地锚点)</label>
                                     <input type="text" id="single-city" value="冰岛" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-anchor-lat">起点纬度（必填，与城市一致；留空则用全局/轨迹默认）</label>
+                                    <input type="number" id="single-anchor-lat" step="0.000001" placeholder="如 31.2304" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-anchor-lng">起点经度（必填，与城市一致）</label>
+                                    <input type="number" id="single-anchor-lng" step="0.000001" placeholder="如 121.4737" autocomplete="off">
                                 </div>
                                 <div class="form-group">
                                     <label for="single-alt-range">海拔区间 (m，留空自动缓坡)</label>
