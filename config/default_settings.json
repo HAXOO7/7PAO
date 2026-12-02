@@ -1,5 +1,5 @@
 {
-  "default_track_id": "campus_default",
+  "default_track_id": "iceland_loop",
   "default_pace_range": [5.5, 6.5],
   "default_start_time_range": ["06:00", "08:00"],
   "weekend_factor": 1.5,

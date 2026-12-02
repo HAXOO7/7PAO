@@ -1223,7 +1223,7 @@ async function directUpload() {
     try {
         const body = {
             phone, password,
-            track_id: (document.getElementById('track-select') || {}).value || 'campus_default',
+            track_id: (document.getElementById('track-select') || {}).value || 'iceland_loop',
             date: lastGenResult.files && lastGenResult.files[0] ? lastGenResult.files[0].date : '',
             distance: lastGenResult.files && lastGenResult.files[0] ? lastGenResult.files[0].distance_km : 0,
             duration_min: durEl && durEl.value ? parseFloat(durEl.value) : undefined,

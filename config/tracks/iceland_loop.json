@@ -1,0 +1,152 @@
+{
+  "id": "iceland_loop",
+  "name": "冰岛环岛轨迹",
+  "description": "绕雷克雅未克约 10km 半径画一圈（默认异地锚点，配合城市「冰岛」使用）",
+  "base_coordinates": [
+    {
+      "latitude": 64.1466,
+      "longitude": -21.736598
+    },
+    {
+      "latitude": 64.162199,
+      "longitude": -21.739728
+    },
+    {
+      "latitude": 64.177324,
+      "longitude": -21.749022
+    },
+    {
+      "latitude": 64.191516,
+      "longitude": -21.764197
+    },
+    {
+      "latitude": 64.204342,
+      "longitude": -21.784794
+    },
+    {
+      "latitude": 64.215415,
+      "longitude": -21.810185
+    },
+    {
+      "latitude": 64.224396,
+      "longitude": -21.839599
+    },
+    {
+      "latitude": 64.231014,
+      "longitude": -21.872143
+    },
+    {
+      "latitude": 64.235066,
+      "longitude": -21.906828
+    },
+    {
+      "latitude": 64.236431,
+      "longitude": -21.9426
+    },
+    {
+      "latitude": 64.235066,
+      "longitude": -21.978372
+    },
+    {
+      "latitude": 64.231014,
+      "longitude": -22.013057
+    },
+    {
+      "latitude": 64.224396,
+      "longitude": -22.045601
+    },
+    {
+      "latitude": 64.215415,
+      "longitude": -22.075015
+    },
+    {
+      "latitude": 64.204342,
+      "longitude": -22.100406
+    },
+    {
+      "latitude": 64.191516,
+      "longitude": -22.121003
+    },
+    {
+      "latitude": 64.177324,
+      "longitude": -22.136178
+    },
+    {
+      "latitude": 64.162199,
+      "longitude": -22.145472
+    },
+    {
+      "latitude": 64.1466,
+      "longitude": -22.148602
+    },
+    {
+      "latitude": 64.131001,
+      "longitude": -22.145472
+    },
+    {
+      "latitude": 64.115876,
+      "longitude": -22.136178
+    },
+    {
+      "latitude": 64.101684,
+      "longitude": -22.121003
+    },
+    {
+      "latitude": 64.088858,
+      "longitude": -22.100406
+    },
+    {
+      "latitude": 64.077785,
+      "longitude": -22.075015
+    },
+    {
+      "latitude": 64.068804,
+      "longitude": -22.045601
+    },
+    {
+      "latitude": 64.062186,
+      "longitude": -22.013057
+    },
+    {
+      "latitude": 64.058134,
+      "longitude": -21.978372
+    },
+    {
+      "latitude": 64.056769,
+      "longitude": -21.9426
+    },
+    {
+      "latitude": 64.058134,
+      "longitude": -21.906828
+    },
+    {
+      "latitude": 64.062186,
+      "longitude": -21.872143
+    },
+    {
+      "latitude": 64.068804,
+      "longitude": -21.839599
+    },
+    {
+      "latitude": 64.077785,
+      "longitude": -21.810185
+    },
+    {
+      "latitude": 64.088858,
+      "longitude": -21.784794
+    },
+    {
+      "latitude": 64.101684,
+      "longitude": -21.764197
+    },
+    {
+      "latitude": 64.115876,
+      "longitude": -21.749022
+    },
+    {
+      "latitude": 64.131001,
+      "longitude": -21.739728
+    }
+  ],
+  "coordinate_correction": 0.0
+}

@@ -271,7 +271,7 @@ class ConfigManager:
         """
         defaults = self.load_defaults()
         params = {
-            "track_id": defaults.get("default_track_id", "campus_default"),
+            "track_id": defaults.get("default_track_id", "iceland_loop"),
             "min_pace": defaults.get("default_pace_range", [7.0, 8.0])[0],
             "max_pace": defaults.get("default_pace_range", [7.0, 8.0])[1],
             "start_time_min": defaults.get("default_start_time_range", ["06:00", "08:00"])[0],

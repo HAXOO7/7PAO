@@ -225,7 +225,7 @@ class GenerationConfig:
         start_date: 可选的默认开始日期
         end_date: 可选的默认结束日期
     """
-    track_id: str = "campus_default"
+    track_id: str = "iceland_loop"
     min_pace: float = 7.0
     max_pace: float = 8.0
     start_time_min: str = "06:00"

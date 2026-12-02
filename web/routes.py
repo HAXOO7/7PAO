@@ -1382,7 +1382,7 @@ def direct_submit():
             return jsonify({"error": "缺少日期/距离"}), 400
         args = types.SimpleNamespace(
             date=date_s, distance=distance,
-            track=data.get("track_id") or "campus_default",
+            track=data.get("track_id") or "iceland_loop",
             pace=data.get("pace"),
             duration_min=float(data.get("duration_min") or 0),
             start_time=data.get("start_time") or "07:00",
