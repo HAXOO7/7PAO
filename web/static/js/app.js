@@ -447,6 +447,11 @@ async function loadTracks() {
         select.replaceChildren();
         tracks.forEach(t => select.add(new Option(`${t.name} (${t.lap_distance_km}km/圈)`, t.id)));
 
+        // 默认选中「冰岛环岛」轨迹（异地锚点默认），保证地图/预览默认画在冰岛，
+        // 而不是文件系统顺序里碰巧排前的贵州操场预设。
+        const DEF_TRACK = 'iceland_loop';
+        if (tracks.some(t => t.id === DEF_TRACK)) select.value = DEF_TRACK;
+
         trackMetaCache.clear();
         tracks.forEach(t => trackMetaCache.set(t.id, t));
         updateTrackPreview();
