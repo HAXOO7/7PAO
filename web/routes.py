@@ -674,15 +674,39 @@ def generate_single():
 
         # GUI「跑多久」手输：只设开始时间+时长，配速反推（时长/距离*60），锁配速
         _dur_min = data.get("duration_min")
+        # 方案A：总时长、配速区间、配速形态三者并行——
+        #   总时长定平均配速，配速区间做护栏（平均配速落区间外→拒绝，防矛盾假数据），
+        #   形态在平均配速附近做快慢冲分布。
+        _dur_min_val = 0.0
         if _dur_min:
-            _dur_min = float(_dur_min)
+            _dur_min_val = float(_dur_min)
+        if _dur_min:
             if _dur_min > 0 and distance > 0:
                 _pace = round(_dur_min / distance, 2)
-                # 固定「跑多久」只锁平均配速/总时长，不锁波动——围绕均值小幅波动，
-                # 由配速形态(pace_profile)决定每公里起伏，避免“阶段配速全一样/逐点恒定”
-                _spread = max(0.05, _pace * 0.035)
-                config.min_pace = round(_pace - _spread, 3)
-                config.max_pace = round(_pace + _spread, 3)
+                # 配速区间护栏：填了区间且平均配速落区间外 → 拒绝（不生成矛盾数据）
+                _pmin = data.get("single_pace_min")
+                _pmax = data.get("single_pace_max")
+                _lo = _hi = None
+                if _pmin and float(_pmin) > 0:
+                    _lo = float(_pmin)
+                if _pmax and float(_pmax) > 0:
+                    _hi = float(_pmax)
+                if _lo is not None and _hi is not None and _lo < _hi:
+                    if not (_lo - 0.05 <= _pace <= _hi + 0.05):
+                        return jsonify({
+                            "error": ("总时长 %g min ÷ %g km = 平均配速 %.1f'，"
+                                       "超出你设的配速区间 %.1f~%.1f'。请调整总时长或放宽区间。"
+                                       % (_dur_min, distance, _pace, _lo, _hi)),
+                        }), 400
+                # 区间护栏通过：用平均配速 ± 形态波动带（让快慢冲落在区间内）
+                if _lo is not None and _hi is not None:
+                    config.min_pace = round(max(_lo, _pace - (_hi - _lo) * 0.5), 3)
+                    config.max_pace = round(min(_hi, _pace + (_hi - _lo) * 0.5), 3)
+                else:
+                    # 没填区间：围绕均值小幅波动（旧行为）
+                    _spread = max(0.05, _pace * 0.035)
+                    config.min_pace = round(_pace - _spread, 3)
+                    config.max_pace = round(_pace + _spread, 3)
                 config.enable_pace_fluctuation = True
         else:
             # 每公里配速区间（最快~最慢 min/km）：填了则优先，区间内随机取一次配速
