@@ -46,7 +46,7 @@ class SubmitFlow:
     def __init__(self, uid: str, scope: str = None,
                  base_dir: str = None, allow_submit: bool = False,
                  tz_offset_sec: int = 8 * 3600, log=print, preset: str = None,
-                 custom=None):
+                 custom=None, weight: float = 68.0):
         self.uid = uid
         self.scope = scope or uid
         base = base_dir or os.path.join(os.path.expanduser("~"), ".codex007")
@@ -54,6 +54,8 @@ class SubmitFlow:
                                     preset=preset, custom=custom)
         self.client = Client(self.device)
         self.allow_submit = allow_submit
+        # 体重（kg）：提交报文卡路里/功率计算用（Neko 对齐），GUI 全局配置可改
+        self.weight = weight
         self.tz_offset_sec = tz_offset_sec
         self.log = log
         self.ledger_dir = os.path.join(base, "submissions")
@@ -200,7 +202,7 @@ class SubmitFlow:
             policy=gate.min_distance and 1,
             policy_ts=0,
             min_distance=gate.min_distance,
-            weight=68.0,
+            weight=self.weight,
             face_check=1,
             five_point_json=json.dumps(_five_point(points, checkpoints, "")),
             address="",
@@ -270,7 +272,7 @@ class SubmitFlow:
             policy=1,
             policy_ts=0,
             min_distance=1000,
-            weight=68.0,
+            weight=self.weight,
             face_check=1,
             five_point_json=json.dumps(_five_point(points, checkpoints, keys[0])),
             address="",

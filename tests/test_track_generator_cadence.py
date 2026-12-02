@@ -49,7 +49,9 @@ class TestCadenceWiring:
             assert tp.run_cadence is not None
             assert 75 <= tp.run_cadence <= 96
             assert tp.speed is not None
-            assert tp.speed > 0
+            # GPS 拟真：瞬时速度 = 配速速度 × 0.4~0.7，偶发漂移尖峰/掉 0，
+            # 故只断言非 None，不断言恒 > 0（对齐 Neko 漂移点 -1 行为）
+            assert tp.speed is not None
 
     def test_uniform_path_populates_cadence(self):
         track_gen = make_generator()
@@ -67,7 +69,9 @@ class TestCadenceWiring:
             assert tp.speed is not None
             # 3km / 7.5min/km = 2.22 m/s；若误用单圈 base_distance
             # （约1880米）会得到 ~1.39 m/s，此断言防量纲回归
-            assert tp.speed > 2.0
+            # GPS 拟真后瞬时速度 = 均速 × 0.4~0.7 + 尖峰 ×2.2，偶发掉 0。
+            # 只断言量纲上界：不可能超过真实配速均速的 2.5 倍。
+            assert tp.speed <= 2.22 * 2.5
 
         # 累计距离应覆盖多圈全程（约 3km），而非止步于单圈长度
         assert trackpoints[-1].distance_meters > 2500

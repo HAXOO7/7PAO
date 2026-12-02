@@ -7,7 +7,7 @@
   "points_per_km": 50,
   "max_deviation_meters": 2.0,
   "smooth_factor": 0.3,
-  "calories_per_km": 60.0,
+  "calories_per_km": 0.0,
   "min_daily_km": 2.0,
   "max_daily_km": 8.0,
   "enable_cadence": true,

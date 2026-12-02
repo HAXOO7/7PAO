@@ -139,6 +139,7 @@
                             <div class="dev-cfg-row"><label>输出格式</label>
                                 <select id="dev-outfmt" class="obs-field"><option value="fit" selected>FIT</option><option value="tcx">TCX</option></select>
                             </div>
+                            <div class="dev-cfg-row"><label>体重 kg（官方卡路里/功率用）</label><input type="number" id="dev-weight" class="obs-field" step="0.5" placeholder="68"></div>
                         </div>
                         <div class="dev-detect-row" style="margin-top:8px">
                             <button type="button" id="dev-save-profile-btn" class="btn btn-primary btn-sm">保存全局配置（A/B/C/D 共用）</button>
@@ -425,6 +426,10 @@
                                         <option value="fit" selected>FIT</option>
                                         <option value="tcx">TCX (Keep 无步幅)</option>
                                     </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="single-weight">体重 kg（官方卡路里/功率，留空默认 68）</label>
+                                    <input type="number" id="single-weight" step="0.5" min="30" max="150" placeholder="默认 68">
                                 </div>
                                 <div class="form-group">
                                     <label for="single-duration-min">时长 (min，留空按配速)</label>

@@ -246,7 +246,11 @@ class GenerationConfig:
     rest_days_per_week: int = 1
     min_daily_km: float = 2.0
     max_daily_km: float = 8.0
-    calories_per_km: float = 60.0
+    # 卡路里算法开关：0 = 走官方 MET 公式（默认，Neko 对齐，用 weight_kg）；
+    # >0 = 旧线性算法（每公里固定 kcal × 时间因子）。
+    calories_per_km: float = 0.0
+    # 体重（kg）：官方卡路里/功率公式的输入（Neko 默认 68）。可在全局/单文件设。
+    weight_kg: float = 68.0
     start_date: Optional[datetime.date] = None
     end_date: Optional[datetime.date] = None
     # 固定跑步时长（分钟）；>0 时时长以此为准（结束时间=开始+该时长），

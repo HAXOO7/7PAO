@@ -318,9 +318,18 @@ class GenerationEngine:
             plan.date,
             (config.start_time_min, config.start_time_max),
         )
-        calories = calculate_calories(
-            distance_km, duration, config.calories_per_km,
-        )
+        # 卡路里：默认官方 MET 分段公式（Neko 对齐，用体重+时长+距离），
+        # 比简化 60kcal/km 更贴近官方 App 显示值；
+        # calories_per_km 设了正数才回退到旧的按公里线性算法。
+        from src.core.helpers import official_kcal
+        if config.calories_per_km and config.calories_per_km > 0:
+            calories = calculate_calories(
+                distance_km, duration, config.calories_per_km,
+            )
+        else:
+            calories = official_kcal(
+                config.weight_kg, int(duration), distance_km * 1000.0,
+            )
 
         # 生成轨迹点
         trackpoints = []

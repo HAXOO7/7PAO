@@ -59,6 +59,33 @@ def calculate_calories(distance_km: float, duration_seconds: float,
     return int(base_calories * time_factor)
 
 
+def official_kcal(weight: float, total_time: int, total_dis: float) -> int:
+    """官方卡路里（Neko calorie.rs 对齐）。
+
+    MET(配速 p 分/km) 分段：p<10 → 33/p+4.1；10≤p<12 → 102/p−3.7；p≥12 → 33.6/p+1；
+    无位移 12。calorie = 体重 × MET × 时长(h)。MET 按 0.1 粒度取整。
+    """
+    km = total_dis / 1000.0
+    if km <= 0:
+        met = 12.0
+    else:
+        pace = (total_time / 60.0) / km
+        if pace < 10.0:
+            met = 33.0 / pace + 4.1
+        elif pace < 12.0:
+            met = 102.0 / pace - 3.7
+        else:
+            met = 33.6 / pace + 1.0
+    met = round(met * 10.0) / 10.0
+    return int(round(weight * met * (total_time / 3600.0)))
+
+
+def official_power(weight: float, total_dis: float, total_time: int) -> int:
+    """官方兜底功率（瓦）。Neko calorie.rs 对齐：avgPower = 1.1 × 体重 × v(m/s)。"""
+    if total_time <= 0:
+        return 0
+    v = total_dis / total_time  # m/s
+    return int(round(1.1 * weight * v))
 def generate_start_time(date: datetime.date,
                         time_range: tuple[str, str] = ("06:00", "08:00")) -> datetime.datetime:
     """生成随机开始时间

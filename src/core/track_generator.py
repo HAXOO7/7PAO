@@ -397,9 +397,12 @@ class TrackGenerator:
         if not track_points:
             return []
 
+        # 锚定总距离（公里），供配速波动器把曲线锁到 总时长/总距离
+        self._anchor_km = (target_distance_m / 1000.0) if target_distance_m else 0.0
         if enable_pace_fluctuation and base_pace_min_per_km is not None:
             tps = self._generate_trackpoints_with_pace(
-                track_points, start_time, base_pace_min_per_km, enable_cadence
+                track_points, start_time, base_pace_min_per_km, enable_cadence,
+                duration_seconds,
             )
         else:
             tps = self._generate_trackpoints_uniform(
@@ -416,32 +419,70 @@ class TrackGenerator:
                        for tp in tps]
         return tps
 
+    def _gps_speeds(self, speeds: List[float]) -> List[float]:
+        """GPS 瞬时速度拟真（对齐 Neko generator.rs 第 250-263 行）。
+
+        官方 App 上报的速度是 GPS 瞬时值，不是配速均值：
+        1) 漂移衰减：瞬时速度 = 配速速度 × 0.4~0.7（GPS 距离累积慢于真实配速）
+        2) 抖动：×(1 ± 18%)，逐点独立
+        3) 偶发尖峰：~1.5% 点出现 1.4~2.2 倍漂移尖峰（定位跳点）
+        4) 偶发掉零：~0.8% 点速度归 0（定位丢失一帧）
+        保证不影响时间/距离单调性——只改「速度」字段的拟真度。
+        """
+        out: List[float] = []
+        n = len(speeds)
+        for i, v in enumerate(speeds):
+            if v <= 0:
+                out.append(0.0)
+                continue
+            decay = random.uniform(0.4, 0.7)
+            jitter = random.uniform(0.82, 1.18)
+            s = v * decay * jitter
+            r = random.random()
+            if r < 0.015:
+                # 漂移尖峰（定位跳点）
+                s *= random.uniform(1.4, 2.2)
+            elif r < 0.023:
+                # 掉零（定位丢失一帧，GPS 漂移异常点）
+                s = 0.0
+            out.append(round(s, 3))
+        return out
+
     def _generate_trackpoints_with_pace(
         self,
         track_points: List[GeoPoint],
         start_time: datetime.datetime,
         base_pace_min_per_km: float,
         enable_cadence: bool = True,
+        duration_seconds: Optional[float] = None,
     ) -> List[TrackpointData]:
-        """使用配速波动生成轨迹点。
+        """使用配速曲线生成轨迹点。
 
         Args:
             track_points: 轨迹点列表。
             start_time: 开始时间。
             base_pace_min_per_km: 基础配速（分钟/公里）。
             enable_cadence: 是否启用步频/步数数据自动生成。
+            duration_seconds: 总时长（秒）。给了则按配速曲线把总时长摊到每点，
+                使「时间戳累计 + 总时长」自洽（报告/FIT 时间轴正确）。
 
         Returns:
             TrackpointData 列表。
         """
         # 创建或复用配速波动器
+        # 锚定总时长/总距离：把配速曲线精确锚到 mean=duration/distance，
+        # 形态在均值上分布，时间戳累计后与报告/FIT 总时长自洽。
+        _td_km = getattr(self, "_anchor_km", 0.0)
+        _td_s = (duration_seconds or 0.0)
         if (
             self._pace_fluctuator is None
             or self._pace_fluctuator.base_pace != base_pace_min_per_km
             or self._pace_fluctuator.profile != self.pace_profile
+            or self._pace_fluctuator._anchor_total_s != _td_s
         ):
             self._pace_fluctuator = PaceFluctuator(
-                base_pace_min_per_km, profile=self.pace_profile)
+                base_pace_min_per_km, profile=self.pace_profile,
+                total_distance_km=_td_km, total_duration_s=_td_s)
 
         # 生成配速曲线
         pace_profile = self._pace_fluctuator.generate_pace_profile(
@@ -459,6 +500,11 @@ class TrackGenerator:
             cadence_spm = self._cadence_generator.generate_cadence_profile(
                 len(track_points), speeds
             )
+        # GPS 拟真（对齐 Neko generator.rs）：官方 App 上报的是 GPS 瞬时速度，
+        # 不等于配速均值——漂移衰减 ×0.4~0.7 + 抖动 ±18% + 偶发漂移尖峰/掉 0。
+        # 注意：步频先按「真实配速速度」算（步频反映实际跑步节奏，不反映 GPS 漂移），
+        # 再单独拟真逐点 GPS 速度字段。
+        speeds = self._gps_speeds(speeds) if enable_cadence else speeds
 
         # 计算每段距离
         segment_distances: List[float] = []
@@ -589,6 +635,8 @@ class TrackGenerator:
             cadence_spm = self._cadence_generator.generate_cadence_profile(
                 len(track_points), speeds
             )
+        # GPS 拟真：均匀路径也要有逐点起伏，避免整条恒速（步频仍按真实均速算）
+        speeds = self._gps_speeds(speeds) if enable_cadence else speeds
 
         trackpoints: List[TrackpointData] = []
 

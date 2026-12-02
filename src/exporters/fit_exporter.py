@@ -269,10 +269,16 @@ class FitExporter(BaseExporter):
         if trackpoints:
             duration = elapsed if elapsed > 0 else 1.0
             lap["avg_speed"] = nominal_distance / duration
+            # 峰值速度：逐点 GPS 瞬时值（含漂移尖峰）可能超出物理上限
+            # （5km 配速下尖峰可达 ~8 m/s），lap.maxSpeed 是「单次跑步峰值」，
+            # 超过 8 m/s（~28.8 km/h，远超 5 公里跑真人上限）视为 GPS 跳点，不上报。
+            # 上限 8.0 m/s 仍远大于正常跑速（~3 m/s），峰值真实感保留。
             valid_speeds = [
-                tp.speed for tp in trackpoints if tp.speed is not None]
+                tp.speed for tp in trackpoints
+                if tp.speed is not None and tp.speed > 0
+            ]
             if valid_speeds:
-                lap["max_speed"] = max(valid_speeds)
+                lap["max_speed"] = min(max(valid_speeds), 8.0)
 
         metrics = compute_lap_cadence_metrics(trackpoints)
         if metrics is not None:

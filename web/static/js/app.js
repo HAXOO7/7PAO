@@ -30,13 +30,18 @@ document.addEventListener('click', (e) => {
 });
 
 async function detectMyDevice() {
-    const btn = document.getElementById('detect-device-btn');
     const res = document.getElementById('dev-detect-result');
-    if (!btn || !res) return;
-    const phone = prompt('账号手机号（识别登录后拉设备）：', '');
-    if (!phone) return;
-    const password = prompt('账号密码：', '');
-    if (!password) return;
+    if (!res) return;
+    const btn = document.getElementById('dev-detect-btn') || document.getElementById('detect-device-btn');
+    // 优先顶部登录态，没有再 prompt
+    let phone = '', password = '';
+    const c = (typeof obsCreds === 'function') ? obsCreds() : {};
+    if (c && c.phone) { phone = c.phone; password = c.password || ''; }
+    if (!phone) {
+        phone = prompt('账号手机号（识别登录后拉设备）：', '');
+        if (!phone) return;
+        password = prompt('账号密码：', '') || '';
+    }
     const preset = (document.getElementById('single-device-preset') || {}).value || 'android_redmi';
     res.textContent = '识别中...';
     res.className = 'dev-detect-result';
@@ -1040,6 +1045,8 @@ function collectSingleFormData() {
         altitude_min: (function(){ var v = document.getElementById('single-alt-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         altitude_max: (function(){ var v = document.getElementById('single-alt-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         ref_rrid: (document.getElementById('single-ref').value || '').trim() || undefined,
+        // 体重 kg：填了才传（后端 _merge_global_profile 会补全局值，默认 68）
+        weight_kg: (function(){ var v = document.getElementById('single-weight'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         create_report: document.getElementById('single-open-report').checked,
         direct_submit: document.getElementById('single-direct-submit').checked,
     };
@@ -1398,7 +1405,8 @@ async function initObserve() {
     if (document.getElementById('dev-random-btn')) document.getElementById('dev-random-btn').addEventListener('click', devRandomize);
     if (document.getElementById('dev-apply-btn')) document.getElementById('dev-apply-btn').addEventListener('click', devApplyShell);
     if (document.getElementById('dev-reset-btn')) document.getElementById('dev-reset-btn').addEventListener('click', devResetDefaults);
-    if (document.getElementById('dev-detect-btn')) document.getElementById('dev-detect-btn').addEventListener('click', devDetectReal);
+// 「识别我的真机」→ detectMyDevice（下拉框列全部设备 + 本地历史，优先顶部登录态）
+if (document.getElementById('dev-detect-btn')) document.getElementById('dev-detect-btn').addEventListener('click', detectMyDevice);
     if (document.getElementById('dev-save-profile-btn')) document.getElementById('dev-save-profile-btn').addEventListener('click', devSaveProfile);
 
     // 恢复已存凭据
@@ -1579,6 +1587,7 @@ async function loadDeviceInfo() {
         set('dev-pace-max', p.pace_max || '');
         set('dev-pace-profile', p.pace_profile || 'shape');
         set('dev-outfmt', p.output_format || 'fit');
+        set('dev-weight', p.weight_kg || '68');
         // E1：设备 id 跟当前登录账号走（没登录=全局默认）
         const didEl = document.getElementById('dev-device-id');
         if (didEl) {
@@ -1612,6 +1621,7 @@ function _devCollectProfile() {
         pace_max: gv('dev-pace-max'),
         pace_profile: gv('dev-pace-profile') || 'shape',
         output_format: gv('dev-outfmt') || 'fit',
+        weight_kg: gv('dev-weight'),
     };
 }
 // B1：保存全局配置（A/B/C/D 共用）+ 回填 single 表单
@@ -1669,6 +1679,7 @@ function _devSyncToForm() {
     set('single-pace-max', document.getElementById('dev-pace-max') ? document.getElementById('dev-pace-max').value : '');
     set('single-pace-profile', document.getElementById('dev-pace-profile') ? document.getElementById('dev-pace-profile').value : 'shape');
     set('single-output-format', document.getElementById('dev-outfmt') ? document.getElementById('dev-outfmt').value : 'fit');
+    set('single-weight', document.getElementById('dev-weight') ? document.getElementById('dev-weight').value : '');
 }
 async function devApplyShell() {
     _devSyncToForm();

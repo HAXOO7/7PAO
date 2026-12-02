@@ -33,6 +33,8 @@ class PaceFluctuator:
         fluctuation_intensity: float = 0.15,
         random_seed: Optional[int] = None,
         profile: str = "shape",
+        total_distance_km: float = 0.0,
+        total_duration_s: float = 0.0,
     ) -> None:
         """初始化配速波动器。
 
@@ -45,6 +47,11 @@ class PaceFluctuator:
         self.base_pace: float = base_pace_min_per_km
         self.fluctuation_intensity: float = fluctuation_intensity
         self.profile: str = (profile or "shape").lower().strip() or "shape"
+        # 总时长/总距离锚定：给了则把配速曲线精确锚到
+        # mean_pace = duration / distance（min/km），形态仍按曲线在均值上分布，
+        # 使「时间戳累计 + 总时长 + 每公里配速区间」三者自洽。
+        self._anchor_total_km: float = total_distance_km or 0.0
+        self._anchor_total_s: float = total_duration_s or 0.0
 
         if random_seed is not None:
             random.seed(random_seed)
@@ -202,7 +209,11 @@ class PaceFluctuator:
 
         # 计算调整因子
         adjustment_factor = self.base_pace / current_avg_pace
-
+        # 锚定总时长/总距离时，把配速曲线精确锁到 mean = total_s/60 / total_km
+        #（形态在均值上分布，时间戳累计后与报告/FIT 总时长一致）。
+        if self._anchor_total_km > 0 and self._anchor_total_s > 0:
+            target_mean = (self._anchor_total_s / 60.0) / self._anchor_total_km
+            adjustment_factor = target_mean / current_avg_pace
         # 限制调整幅度以保持波动性（最大调整10%）
         max_adjustment = 1.1
         adjustment_factor = max(

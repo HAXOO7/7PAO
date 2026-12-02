@@ -1148,6 +1148,7 @@ _DEV_PROFILE_DEFAULTS = {
     "pace_min": "", "pace_max": "",
     "pace_profile": "shape",
     "output_format": "fit",
+    "weight_kg": "68",
 }
 
 
@@ -1217,6 +1218,20 @@ def _merge_global_profile(data: dict, config) -> None:
         if _gp_max:
             try:
                 config.max_pace = float(_gp_max)
+            except ValueError:
+                pass
+    # 体重：请求体显式给了（表单输入）优先；没给则补全局 device_profile 的值
+    _gw_req = str(data.get("weight_kg") or "").strip()
+    if _gw_req:
+        try:
+            config.weight_kg = float(_gw_req)
+        except ValueError:
+            pass
+    else:
+        _gw = str(prof.get("weight_kg") or "").strip()
+        if _gw:
+            try:
+                config.weight_kg = float(_gw)
             except ValueError:
                 pass
 
@@ -1376,8 +1391,22 @@ def direct_submit():
 
         # 真提交流程：用与 flow0 相同的设备（外壳 + 自定义 device_id + 自定义系统/机型）
         _spreset, _sshell = _submit_device_spec(data)
+        # 体重：表单显式给了优先，否则用全局设备配置（默认 68），进提交报文卡路里/功率
+        _w_req = str(data.get("weight_kg") or "").strip()
+        _w_prof = str(_load_dev_profile().get("weight_kg") or "").strip()
+        _w = 68.0
+        if _w_req:
+            try:
+                _w = float(_w_req)
+            except ValueError:
+                pass
+        elif _w_prof:
+            try:
+                _w = float(_w_prof)
+            except ValueError:
+                pass
         flow = SubmitFlow(uid=uid or phone, allow_submit=bool(data.get("confirm", False)),
-                          preset=_spreset, custom=_sshell)
+                          preset=_spreset, custom=_sshell, weight=_w)
         _dc2 = (data.get("device_custom") or "").strip()
         if _dc2:
             flow.device.device_id_override = _dc2
