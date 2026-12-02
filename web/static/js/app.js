@@ -48,26 +48,50 @@ async function detectMyDevice() {
         if (!j.ok) {
             res.textContent = j.error || ('识别失败(' + r.status + ')');
             res.className = 'dev-detect-result err';
-        } else if (j.count > 0) {
-            res.textContent = `识别到 ${j.count} 台：`;
-            res.className = 'dev-detect-result ok';
-            // 逐台设备可点选 → 填入自定义 device_id + 对应平台外壳（真机指纹优先，安全稳定）
-            const list = document.createElement('div');
-            list.className = 'dev-detect-list';
-            j.devices.forEach((d, i) => {
-                const b = document.createElement('button');
-                b.type = 'button';
-                b.className = 'btn btn-secondary btn-sm';
-                b.textContent = `${i + 1}. ${d.device_name || d.platform || '设备'} ${d.device_id ? d.device_id.slice(0, 8) + '…' : ''}`;
-                b.title = d.device_id || '';
-                b.addEventListener('click', () => applyDetectedDevice(d, res, j.count > 1));
-                list.appendChild(b);
-            });
-            res.appendChild(list);
-            applyDetectedDevice(j.devices[0], res, j.count > 1);
         } else {
-            res.textContent = j.note || '识别成功，但该账号无历史设备记录（可继续用预设外壳）';
-            res.className = 'dev-detect-result';
+            // 合并本地历史设备（不登录也能选）+ 当前识别到的
+            let all = (j.devices || []).slice();
+            try {
+                const h = await obsFetch('/api/device-history');
+                if (h.ok) {
+                    all = (h.devices || []).concat(all);
+                }
+            } catch (e) { /* 历史扫描失败不影响 */ }
+            // 去重 device_id
+            const seen = new Set();
+            all = all.filter(d => {
+                const k = d.device_id || ('noid_' + Math.random());
+                if (seen.has(k)) return false;
+                seen.add(k);
+                return true;
+            });
+            if (all.length === 0) {
+                res.textContent = j.note || '识别成功，但无历史/真机设备（可继续用预设外壳）';
+                res.className = 'dev-detect-result';
+                return;
+            }
+            res.textContent = `设备选择（${all.length} 台，含本地历史）：`;
+            res.className = 'dev-detect-result ok';
+            // 下拉框列全部，自选
+            const sel = document.createElement('select');
+            sel.className = 'obs-field dev-detect-select';
+            sel.style.marginTop = '6px';
+            sel.style.minWidth = '260px';
+            all.forEach((d, i) => {
+                const o = document.createElement('option');
+                o.value = String(i);
+                const tag = d.source === 'local_history' ? '历史' : (d.source === 'local_persisted' ? '本机' : '识别');
+                o.textContent = `${i + 1}. [${tag}] ${d.device_name || d.platform || '设备'} ${d.device_id ? d.device_id.slice(0, 8) + '…' : ''}`;
+                o.dataset.dev = JSON.stringify(d);
+                sel.appendChild(o);
+            });
+            sel.addEventListener('change', () => {
+                const opt = sel.options[sel.selectedIndex];
+                const d = JSON.parse(opt.dataset.dev || '{}');
+                applyDetectedDevice(d, res, all.length > 1);
+            });
+            res.appendChild(sel);
+            applyDetectedDevice(all[0], res, all.length > 1);
         }
     } catch (err) {
         res.textContent = '识别请求异常: ' + err.message;
@@ -1416,8 +1440,17 @@ async function obsLoadDetail(rrid) {
     box.hidden = false;
     box.innerHTML = '<div>拉取详情 rrid=' + rrid + ' …</div>';
     try {
+        // 登录态检查：没账号/密码就拉不到（详情接口带凭据）
+        const creds = obsCreds ? obsCreds() : { phone: '' };
+        if (!creds.phone) {
+            box.innerHTML = '<div class="obs-empty">未登录账号，无法拉取详情（先在「观察」栏登录）</div>';
+            return;
+        }
         const d = await obsFetch('/api/observe/records/' + rrid + '?' + obsParams());
-        if (!d || !Object.keys(d).length) { box.innerHTML = '<div class="obs-empty">详情为空或接口不可用</div>'; return; }
+        if (!d || !Object.keys(d).length) {
+            box.innerHTML = '<div class="obs-empty">该记录详情为空（可能无轨迹点数据，或服务端该记录字段缺失）</div>';
+            return;
+        }
         const km = (v) => (v ? (v/1000).toFixed(2) + ' km' : '-');
         let html = '<div class="detail-grid">'
             + '<span><span class="k">距离</span> ' + km(d.totalDis) + '</span>'

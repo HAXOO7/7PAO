@@ -1011,6 +1011,8 @@ def detect_device():
                 import glob as _glob
                 _base = os.path.join(os.path.expanduser("~"), ".codex007")
                 for _f in sorted(_glob.glob(os.path.join(_base, ".codex007-device-id*"))):
+                    if _f.endswith(".token"):
+                        continue
                     _name = os.path.basename(_f)
                     try:
                         _did = open(_f, "r", encoding="utf-8").read().strip()
@@ -1230,8 +1232,10 @@ def device_history():
     base = os.path.join(os.path.expanduser("~"), ".codex007")
     devices = []
     if os.path.isdir(base):
-        # 全局 + 账号 scope 的 device-id 文件
+        # 全局 + 账号 scope 的 device-id 文件（排除 .token 后缀的 token 文件）
         for f in sorted(glob.glob(os.path.join(base, ".codex007-device-id*"))):
+            if f.endswith(".token"):
+                continue
             name = os.path.basename(f)
             scope = ""
             if name.startswith(".codex007-device-id-"):
@@ -1246,6 +1250,9 @@ def device_history():
                 "scope": scope,
                 "has_token": has_tok,
                 "path": f,
+                "source": "local_history",
+                "platform": "android",
+                "device_name": "历史登录设备" + (("（…%s）" % scope[-4:]) if scope else "（全局）"),
             })
     return jsonify({"ok": True, "devices": devices, "count": len(devices)})
 
