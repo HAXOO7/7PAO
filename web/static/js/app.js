@@ -13,10 +13,10 @@ const trackMetaCache = new Map();
 // 报告模态框关闭：report-close 按钮 / 点遮罩
 document.addEventListener('click', (e) => {
     const m = document.getElementById('report-modal');
-    if (!m || m.hidden) return;
+    if (!m || m.dataset.open !== 'true') return;
     if (e.target.id === 'report-close' || e.target.id === 'report-modal') {
         m.dataset.open = 'false';
-        m.hidden = true;
+        m.style.display = 'none';
         const fr = document.getElementById('report-frame');
         if (fr) fr.innerHTML = '';
     }
@@ -1188,7 +1188,7 @@ async function openReportModal(result) {
     if (!modal || !frame) return;
 
     frame.textContent = '加载报告中...';
-    modal.hidden = false;
+    modal.style.display = 'flex';
     modal.dataset.open = 'true';
 
     let html = result && result.report_html;
@@ -1441,6 +1441,8 @@ async function initObserve() {
 
     // 各刷新按钮
     document.getElementById('obs-records-refresh').addEventListener('click', obsLoadRecords);
+    const _useBtn = document.getElementById('obs-records-use-btn');
+    if (_useBtn) _useBtn.addEventListener('click', obsUseSelectedRecords);
     document.getElementById('obs-semester-refresh').addEventListener('click', obsLoadSemester);
     document.getElementById('obs-rank-refresh').addEventListener('click', obsLoadRank);
     document.getElementById('obs-cheat-refresh').addEventListener('click', obsLoadCheat);
@@ -1478,21 +1480,95 @@ function refreshObserveAll() {
 
 async function obsLoadRecords() {
     const body = document.getElementById('obs-records-body');
-    body.innerHTML = '<tr><td colspan="7" class="obs-empty">拉取中…</td></tr>';
+    body.innerHTML = '<tr><td colspan="8" class="obs-empty">拉取中…</td></tr>';
     try {
         const rows = await obsFetch('/api/observe/records?' + obsParams());
-        if (!rows || !rows.length) { body.innerHTML = '<tr><td colspan="7" class="obs-empty">记录为空或接口不可用</td></tr>'; return; }
+        if (!rows || !rows.length) { body.innerHTML = '<tr><td colspan="8" class="obs-empty">记录为空或接口不可用</td></tr>'; return; }
+        obsRecordsCache = rows;
         body.innerHTML = rows.map(r => {
             const t = fmtObsTime(r.startTime);
             const pace = obsPace(r.totalDis, r.totalTime);
             const dur = obsDur(r.totalTime);
-            return `<tr data-rrid="${r.rrid}"><td>${t}</td><td>${Math.round(r.totalDis||0)}</td><td>${dur}</td><td>${pace}</td><td>${r.avgStepFreq||0}</td><td>${r.complete?'是':'否'}</td><td>${r.rrid}</td></tr>`;
+            return `<tr data-rrid="${r.rrid}"><td class="obs-rec-chk"><input type="checkbox" class="obs-rec-pick" data-rrid="${r.rrid}"></td><td>${t}</td><td>${Math.round(r.totalDis||0)}</td><td>${dur}</td><td>${pace}</td><td>${r.avgStepFreq||0}</td><td>${r.complete?'是':'否'}</td><td>${r.rrid}</td></tr>`;
         }).join('');
         body.querySelectorAll('tr[data-rrid]').forEach(tr => {
-            tr.addEventListener('click', () => obsLoadDetail(parseInt(tr.dataset.rrid, 10)));
+            // 点整行查详情；点复选框只勾选（不触发详情）
+            tr.addEventListener('click', (ev) => {
+                if (ev.target && ev.target.classList && ev.target.classList.contains('obs-rec-pick')) return;
+                obsLoadDetail(parseInt(tr.dataset.rrid, 10));
+            });
         });
+        // 勾选变化 → 更新「用所选作参考」按钮态
+        const useBtn = document.getElementById('obs-records-use-btn');
+        const allChk = document.getElementById('obs-records-select-all');
+        const refreshSel = () => {
+            const picked = body.querySelectorAll('.obs-rec-pick:checked');
+            if (useBtn) useBtn.disabled = picked.length === 0;
+            if (allChk) allChk.checked = picked.length > 0 && picked.length === body.querySelectorAll('.obs-rec-pick').length;
+        };
+        body.querySelectorAll('.obs-rec-pick').forEach(c => c.addEventListener('change', refreshSel));
+        if (allChk) {
+            allChk.onchange = () => {
+                body.querySelectorAll('.obs-rec-pick').forEach(c => c.checked = allChk.checked);
+                refreshSel();
+            };
+        }
+        refreshSel();
     } catch (e) {
-        body.innerHTML = '<tr><td colspan="7" class="obs-empty">拉取失败：' + escapeHtml(e.message) + '</td></tr>';
+        body.innerHTML = '<tr><td colspan="8" class="obs-empty">拉取失败：' + escapeHtml(e.message) + '</td></tr>';
+    }
+}
+
+// 记录列表缓存（供「用所选作参考」拉详情同步城市/经纬度/海拔）
+let obsRecordsCache = [];
+
+// 用勾选的一条/多条记录作参考：拉每条详情，把 城市/经纬度/海拔 同步进全局 device_profile
+// + 回填当前生成表单（C 的 ref 填主 rrid；城市/经纬度/海拔走全局 ABCD 跟随）
+async function obsUseSelectedRecords() {
+    const picked = Array.from(document.querySelectorAll('.obs-rec-pick:checked')).map(c => parseInt(c.dataset.rrid, 10));
+    const hint = document.getElementById('obs-records-use-hint');
+    if (!picked.length) return;
+    if (hint) hint.textContent = '同步中…';
+    try {
+        // 逐条拉详情（取第一条的城市/经纬度/海拔；rrid 列表作参考）
+        let city = '', lat = '', lng = '', altMin = '', altMax = '';
+        for (const rrid of picked.slice(0, 3)) {
+            if (city && lat && lng) break;
+            const d = await obsFetch('/api/observe/records/' + rrid + '?' + obsParams());
+            if (!d) continue;
+            // 官方详情字段（Neko 对齐，带常见别名兜底）
+            const _num = (k) => { const v = d[k]; return (v === undefined || v === null || v === '') ? '' : String(v); };
+            if (!city)  city  = _num('city') || _num('address') || _num('district') || '';
+            if (!lat)   lat   = _num('latitude') || _num('lat') || _num('glat') || _num('gLat') || _num('startLat') || '';
+            if (!lng)   lng   = _num('longitude') || _num('lng') || _num('lon') || _num('glon') || _num('gLng') || _num('startLng') || '';
+            const _ascent = _num('totalAscent') || _num('ascent') || _num('ascend') || '';
+            if (!altMin && _ascent !== '') {
+                // 爬升 → 海拔区间下限/上限近似（无绝对海拔时，用爬升作区间宽度提示）
+                altMax = _ascent;
+            }
+            const _eleMin = _num('eleMin') || _num('altitudeMin') || _num('ele_min') || '';
+            const _eleMax = _num('eleMax') || _num('altitudeMax') || _num('ele_max') || '';
+            if (_eleMin) altMin = _eleMin;
+            if (_eleMax) altMax = _eleMax;
+        }
+        // 同步进全局 device_profile（ABCD 跟随）+ 回填 C 表单
+        const payload = {
+            city: city || undefined,
+            anchor_lat: lat || undefined,
+            anchor_lng: lng || undefined,
+            altitude_min: altMin || undefined,
+            altitude_max: altMax || undefined,
+            ref_rrid: String(picked.join(',')),
+        };
+        await obsFetch('/api/device-profile', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        _devSyncToForm({});
+        // 回填 C 的参考 rrid（手动选记录，不再自动达标）
+        const refEl = document.getElementById('single-ref');
+        if (refEl) refEl.value = picked.join(',');
+        if (hint) hint.textContent = '√ 已用 ' + picked.length + ' 条记录同步（城市=' + (city || '留空') + '，经纬度=' + ((lat && lng) ? lat + ',' + lng : '留空') + '，海拔=' + ((altMin||altMax) ? (altMin||'') + '~' + (altMax||'') : '留空') + '）';
+        if (window.refreshLogIfVisible) window.refreshLogIfVisible();
+    } catch (e) {
+        if (hint) hint.textContent = '× 同步失败：' + e.message;
     }
 }
 
