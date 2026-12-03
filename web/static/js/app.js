@@ -1399,6 +1399,15 @@ async function initObserve() {
                     });
                 }
             }
+            // 学期 / 违规 tab：已登录则自动拉一次（刷新/重开不丢，无需手点刷新）
+            if (tab.dataset.obs === 'semester') {
+                const _c2 = obsCreds ? obsCreds() : {};
+                if (_c2 && _c2.phone) obsLoadSemester();
+            }
+            if (tab.dataset.obs === 'cheat') {
+                const _c3 = obsCreds ? obsCreds() : {};
+                if (_c3 && _c3.phone) obsLoadCheat();
+            }
         });
     });
     // 操作完成（生成/上传/识别/应用/重置）后：若日志 tab 当前可见则立即刷新，
@@ -1483,6 +1492,9 @@ if (document.getElementById('dev-detect-btn')) document.getElementById('dev-dete
         // 启动时已登录：记录 tab 是默认可见视图，自动拉一次记录 + 恢复上次详情
         // （刷新/重开页面后停在记录 tab 也不再是空表、详情不丢）
         obsLoadRecords().then(() => { if (_lastDetailRrid) obsLoadDetail(_lastDetailRrid); });
+        // 学期 / 违规 也一并预拉（切到对应 tab 直接有数据，刷新不丢）
+        obsLoadSemester();
+        obsLoadCheat();
     }
 }
 
