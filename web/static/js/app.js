@@ -1390,6 +1390,15 @@ async function initObserve() {
             } else {
                 _logActive = false;
             }
+            // 记录 tab：已登录则自动拉一次记录列表 + 恢复上次选中的详情（刷新不丢）
+            if (tab.dataset.obs === 'records') {
+                const _c = obsCreds ? obsCreds() : {};
+                if (_c && _c.phone) {
+                    obsLoadRecords().then(() => {
+                        if (_lastDetailRrid) obsLoadDetail(_lastDetailRrid);
+                    });
+                }
+            }
         });
     });
     // 操作完成（生成/上传/识别/应用/重置）后：若日志 tab 当前可见则立即刷新，
@@ -1471,6 +1480,9 @@ if (document.getElementById('dev-detect-btn')) document.getElementById('dev-dete
         document.getElementById('obs-password').value = c.password || '';
         obsSetState(document.getElementById('obs-state'), true, '已登录 ' + c.phone);
         document.getElementById('obs-logout-btn').disabled = false;
+        // 启动时已登录：记录 tab 是默认可见视图，自动拉一次记录 + 恢复上次详情
+        // （刷新/重开页面后停在记录 tab 也不再是空表、详情不丢）
+        obsLoadRecords().then(() => { if (_lastDetailRrid) obsLoadDetail(_lastDetailRrid); });
     }
 }
 
@@ -1521,6 +1533,14 @@ async function obsLoadRecords() {
 
 // 记录列表缓存（供「用所选作参考」拉详情同步城市/经纬度/海拔）
 let obsRecordsCache = [];
+// 上次选中的记录 rrid（存 localStorage，刷新/重开后进「记录」tab 自动恢复详情）
+const LAST_DETAIL_KEY = 'codex007_last_detail_rrid';
+let _lastDetailRrid = 0;
+try { _lastDetailRrid = parseInt(localStorage.getItem(LAST_DETAIL_KEY) || '0', 10) || 0; } catch (e) { _lastDetailRrid = 0; }
+function _rememberDetailRrid(rrid) {
+    _lastDetailRrid = rrid;
+    try { localStorage.setItem(LAST_DETAIL_KEY, String(rrid)); } catch (e) { /* 忽略 */ }
+}
 
 // 用勾选的一条/多条记录作参考：拉每条详情，把 城市/经纬度/海拔 同步进全局 device_profile
 // + 回填当前生成表单（C 的 ref 填主 rrid；城市/经纬度/海拔走全局 ABCD 跟随）
@@ -1576,6 +1596,7 @@ async function obsLoadDetail(rrid) {
     const box = document.getElementById('obs-record-detail');
     box.hidden = false;
     box.innerHTML = '<div>拉取详情 rrid=' + rrid + ' …</div>';
+    _rememberDetailRrid(rrid);
     try {
         // 登录态检查：没账号/密码就拉不到（详情接口带凭据）
         const creds = obsCreds ? obsCreds() : { phone: '' };
