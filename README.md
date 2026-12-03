@@ -104,7 +104,7 @@ Compress-Archive -Path 'dist\codex007' -DestinationPath 'dist\codex007-vX-win64.
 | 设备指纹 | `C:\Users\<你>\.codex007\.codex007-device-id[-<sha8>]` | 按账号隔离，首跑生成并持久化，同账号恒同，避免锁号 |
 | 提交台账 | `C:\Users\<你>\.codex007\submissions\<uid>.jsonl` | 每行一事件 pending/accepted/rejected，仅真实提交时写 |
 | 全局配置 | 安装目录 `config/default_settings.json` + `config/device_profile.json` | 城市/经纬度/海拔/设备/配速形态，ABCD 跟随；「一键恢复默认」清回内置值 |
-| 轨迹预设 | `config/tracks/*.json` | `iceland_loop`（默认，雷克雅未克环岛）+ 各真实操场预设；brush 直接读 |
+ | 轨迹预设 | `config/tracks/*.json` | `iceland_loop`（默认，雷克雅未克环岛）；brush 直接读 |
 | 生成产物 | 安装目录 `output/` | FIT/TCX/ZIP；brush dry-run 不落文件 |
 | 日志 | 安装目录 `desktop.log` | GUI 日志 tab 读尾部，全局操作均记录 |
 | 构建产物 | `dist/codex007/` + `dist/codex007-Setup-vX-win64.exe` + `.zip` | PyInstaller + Inno Setup |
@@ -128,6 +128,11 @@ Compress-Archive -Path 'dist\codex007' -DestinationPath 'dist\codex007-vX-win64.
 - Web 面板：Flask + Leaflet 离线轨迹编辑、IP 限流、token 防护（默认只 127.0.0.1）
 - 桌面打包：PyInstaller onedir + Inno Setup、全局日志、设备指纹按账号 sha8 隔离
 
+ ## 适配平台
+ 
+ - **主适配**：「运动世界校园」App（私有协议逆向 + 极验 + OBS + 提交体均按它实机验证）。
+ - **其他平台**：本工具不针对其他校园跑平台验证，行为未保证；如移植请自行测试（协议、登录、提交、OBS 可能全部不同）。
+ 
 ## 风险
 
 - 私有协议逆向，请求落到真实账号；异常提交会被服务端计数，累计触发风控会连正常提交一起拦。

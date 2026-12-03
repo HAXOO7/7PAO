@@ -14,7 +14,7 @@ from src.config_manager import ConfigManager
 from src.core.models import GenerationConfig
 from src.generation_engine import GenerationEngine
 
-# 复用仓库根 config/（含 campus_default 轨迹 + default_settings）
+ # 复用仓库根 config/（含 iceland_loop 轨迹 + default_settings）
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -25,7 +25,7 @@ def _engine():
 
 def _cfg(tmp, **kw):
     base = dict(
-        track_id="campus_default",
+        track_id="iceland_loop",
         output_dir=os.path.join(tmp, "out"),
         output_format="fit",
         include_track=True,
