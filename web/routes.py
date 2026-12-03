@@ -558,6 +558,7 @@ def _parse_generate_request(data: dict) -> GenerationConfig:
         "create_report": data.get("create_report", False),
         "device_preset": data.get("device_preset") or "android_redmi",
         "device_custom": (data.get("device_custom") or "").strip(),
+        "device_id_form": (data.get("device_id_form") or "raw").strip() or "raw",
         "city": (data.get("city") or "冰岛").strip() or "冰岛",
         "altitude_range": _parse_altitude_range(data.get("altitude_min"), data.get("altitude_max")),
         "ref_rrid": (data.get("ref_rrid") or "").strip(),
@@ -1154,6 +1155,7 @@ _DEV_PROFILE_DEFAULTS = {
     "platform": "android",
     "device_preset": "android_redmi",
     "device_custom": "",
+    "device_id_form": "raw",
     "shell_model": "", "shell_brand": "", "shell_osver": "",
     "shell_ppixel": "", "shell_lpixel": "",
     "city": "冰岛",
@@ -1208,6 +1210,12 @@ def _merge_global_profile(data: dict, config) -> None:
         config.device_preset = prof.get("device_preset") or "android_redmi"
         if (prof.get("device_custom") or "").strip():
             config.device_custom = prof.get("device_custom")
+    # UUID 上传形态：请求没显式给就补全局（raw/lower/neko）
+    _form_req = str(data.get("device_id_form") or "").strip()
+    if not _form_req:
+        config.device_id_form = prof.get("device_id_form") or "raw"
+    else:
+        config.device_id_form = _form_req
     # 城市/海拔/参考/形态/输出：请求没显式覆盖就补全局（与预设判断解耦，
     # 修"GUI 总传预设导致全局城市/海拔/形态/输出不生效"的 bug）
     if not (data.get("city") or "").strip():
@@ -1468,6 +1476,7 @@ def direct_submit():
         _dc2 = (data.get("device_custom") or "").strip()
         if _dc2:
             flow.device.device_id_override = _dc2
+        flow.device.device_id_form = (data.get("device_id_form") or "raw").strip() or "raw"
         flow.client.with_credentials(uid=sess["uid"], token=sess["token"],
                                      unid=sess.get("unid"))
         res = flow.run(points, total_time, total_dist, total_steps,
@@ -1731,3 +1740,5 @@ def obs_log():
     except ValueError:
         n = 2000
     return jsonify(web_observe.get_log_tail(n))
+
+

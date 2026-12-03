@@ -269,6 +269,8 @@ class GenerationConfig:
     device_preset: str = "android_redmi"
     # 自定义 device_id（识别真机后填入；留空用预设外壳）
     device_custom: str = ""
+    # device_id 上传形态（关联性有后手）：raw 原样(默认) / lower 32小写 / neko 36大写带横线
+    device_id_form: str = "raw"
     # 城市（提交 body 的 address 异地锚点，默认「冰岛」）
     city: str = "冰岛"
     # 起点经纬度锚点（Neko anchor_lat/lon 对齐）：填了则轨迹整体平移到该点，

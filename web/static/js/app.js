@@ -1052,6 +1052,9 @@ function collectSingleFormData() {
         pace_profile: (function(){ var v = document.getElementById('single-pace-profile'); return v ? v.value : 'shape'; })(),
         device_preset: document.getElementById('single-device-preset').value,
         device_custom: (document.getElementById('single-device-custom')?.value || '').trim() || undefined,
+        // UUID 上传形态：走全局 dev-uuid-form（C 模式无本地控件，统一读设备信息 tab 全局值；
+        // 读不到则 undefined，由后端 _merge_global_profile 补全局 device_profile 值）
+        device_id_form: (document.getElementById('dev-uuid-form')?.value || '').trim() || undefined,
         // 自定义外壳（系统/机型/品牌/版本/像素）统一走「设备信息」全局 tab 的 device_profile，
         // C 单文件模式不再手输外壳，只保留识别到的 device_id（single-device-custom）
         city: document.getElementById('single-city').value || '冰岛',
@@ -1773,6 +1776,9 @@ async function loadDeviceInfo() {
         const _uuidBackfill = p.device_custom || '';
         const _cu = document.getElementById('dev-uuid-custom');
         if (_cu) _cu.value = _uuidBackfill;
+        // UUID 上传形态：回填（raw/lower/neko，默认 raw）
+        const _uf = document.getElementById('dev-uuid-form');
+        if (_uf) _uf.value = p.device_id_form || 'raw';
         // E1：设备 id 跟当前登录账号走（没登录=全局默认）
         const didEl = document.getElementById('dev-device-id');
         if (didEl) {
@@ -1811,6 +1817,7 @@ function _devCollectProfile() {
         weight_kg: gv('dev-weight'),
         anchor_lat: gv('dev-anchor-lat'),
         anchor_lng: gv('dev-anchor-lng'),
+        device_id_form: gv('dev-uuid-form') || 'raw',
     };
 }
 // B1：保存全局配置（A/B/C/D 共用）+ 回填 single 表单

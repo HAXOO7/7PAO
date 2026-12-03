@@ -106,6 +106,10 @@ class DeviceProfile:
         # 识别真机 / 选中历史设备时，显式覆盖 DeviceId 用的 device_id（默认空=用持久化）。
         # 与 custom_device_id（派生字段，勿混用）区分。
         self.device_id_override = ""
+        # device_id 上传形态（关联性，有后手）：原样保留 / 转小写32 / 转Neko大写带横线36。
+        # 默认「原样」——直接保留你粘入/识别到的格式，不做硬归一；
+        # 但带一道安全兜底：空/非 hex 值回退本机持久化 device_id，绝不发畸形。
+        self.device_id_form = "raw"
         self.app_install_time = 0
         self.app_update_time = 0
         self.cpu_model = "arm64-v8a"
@@ -302,15 +306,26 @@ class Client:
         # 识别到的真机 / 选中的历史设备 device_id 覆盖（custom_device_id 非空时优先），
         # 让"套用设备历史"真正用于提交指纹（安全稳定）。
         _did = (getattr(d, "device_id_override", "") or "").strip() or d.device_id
-        # 关联性归一（防 10121 + 派生标识一致）：官方 App 只发 32 位小写无横线 hex。
-        # 用户若在「UUID 选项」粘入带横线的大写 UUID（9C62919F-BCB8-…），
-        # 直接按原样发会 (a) 触发 10121「新设备」(b) 派生 MAC/IMEI/androidId 全错位。
-        # 统一去横线+小写；长度非 32 时退回本机持久化 device_id（安全兜底，绝不发畸形）。
-        _did_n = _did.replace("-", "").lower()
-        if len(_did_n) != 32 or not all(c in "0123456789abcdef" for c in _did_n):
-            _did = d.device_id
+        # 关联性「有后手」：默认原样保留（不硬归一，Neko 自身也原样发 36 位大写带横线），
+        # 可选自定义转换形态 device_id_form：
+        #   raw      原样保留（默认）
+        #   lower    去横线 + 全小写（32 位裸 hex，老 3.2.10 口径）
+        #   neko     去横线后转 Neko 的 uuid v4 大写带横线（36 位）
+        # 安全兜底：无论哪种形态，去横线后不是合法 hex（32 位）则回退本机持久化 device_id，
+        # 绝不把畸形值发上去触发 10121。
+        _form = getattr(d, "device_id_form", "raw")
+        _norm = _did.replace("-", "").lower()
+        _hex_ok = len(_norm) == 32 and all(c in "0123456789abcdef" for c in _norm)
+        if not _hex_ok:
+            _did = d.device_id  # 畸形/空 → 持久化兜底
+        elif _form == "lower":
+            _did = _norm
+        elif _form == "neko":
+            _up = _norm.upper()
+            _did = "%s-%s-%s-%s-%s" % (
+                _up[0:8], _up[8:12], _up[12:16], _up[16:20], _up[20:32])
         else:
-            _did = _did_n
+            _did = _did.strip()
         # 关联性：DeviceId 头 与 派生硬件(MAC/IMEI/androidId) 必须用同一份 device_id。
         # override 生效时，把派生种子也改成 _did（归一后），保证 设备身份 与 硬件指纹 自洽。
         _seed_saved = d.device_id
