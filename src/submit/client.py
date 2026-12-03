@@ -302,6 +302,22 @@ class Client:
         # 识别到的真机 / 选中的历史设备 device_id 覆盖（custom_device_id 非空时优先），
         # 让"套用设备历史"真正用于提交指纹（安全稳定）。
         _did = (getattr(d, "device_id_override", "") or "").strip() or d.device_id
+        # 关联性归一（防 10121 + 派生标识一致）：官方 App 只发 32 位小写无横线 hex。
+        # 用户若在「UUID 选项」粘入带横线的大写 UUID（9C62919F-BCB8-…），
+        # 直接按原样发会 (a) 触发 10121「新设备」(b) 派生 MAC/IMEI/androidId 全错位。
+        # 统一去横线+小写；长度非 32 时退回本机持久化 device_id（安全兜底，绝不发畸形）。
+        _did_n = _did.replace("-", "").lower()
+        if len(_did_n) != 32 or not all(c in "0123456789abcdef" for c in _did_n):
+            _did = d.device_id
+        else:
+            _did = _did_n
+        # 关联性：DeviceId 头 与 派生硬件(MAC/IMEI/androidId) 必须用同一份 device_id。
+        # override 生效时，把派生种子也改成 _did（归一后），保证 设备身份 与 硬件指纹 自洽。
+        _seed_saved = d.device_id
+        if _did != _seed_saved:
+            d.device_id = _did
+            d._fill_derived_identity()
+            d.device_id = _seed_saved
         _suffix = "iOS" if d.platform == "ios" else "android"
         _custom = "%s_%s_sportsWorld_campus" % (_did, _suffix)
         headers = {

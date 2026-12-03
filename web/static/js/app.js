@@ -37,6 +37,8 @@ async function detectMyDevice() {
         if (!phone) return;
         password = prompt('账号密码：', '') || '';
     }
+    // 识别失败：同步把 记录/学期/违规 状态区 打回「未登录」，避免 识别失败但登录态仍显示已登录 造成 全部数据空白 误判
+    // （识别走 /api/detect-device 是独立登录，失败时 obs-state 不会自动变 未登录，数据区也不会自动清）
     const preset = (document.getElementById('single-device-preset') || {}).value || 'android_redmi';
     res.textContent = '识别中...';
     res.className = 'dev-detect-result';
@@ -48,6 +50,7 @@ async function detectMyDevice() {
         if (!j.ok) {
             res.textContent = j.error || ('识别失败(' + r.status + ')');
             res.className = 'dev-detect-result err';
+            _obsDetectFailed('识别失败：' + (j.error || ('HTTP ' + r.status)));
         } else {
             // 合并本地历史设备（不登录也能选）+ 当前识别到的
             let all = (j.devices || []).slice();
@@ -96,6 +99,7 @@ async function detectMyDevice() {
     } catch (err) {
         res.textContent = '识别请求异常: ' + err.message;
         res.className = 'dev-detect-result err';
+            _obsDetectFailed('识别异常：' + err.message);
     } finally {
         btn.disabled = false;
     }
@@ -1481,6 +1485,19 @@ async function initObserve() {
 // 「识别我的真机」→ detectMyDevice（下拉框列全部设备 + 本地历史，优先顶部登录态）
 if (document.getElementById('dev-detect-btn')) document.getElementById('dev-detect-btn').addEventListener('click', detectMyDevice);
     if (document.getElementById('dev-save-profile-btn')) document.getElementById('dev-save-profile-btn').addEventListener('click', devSaveProfile);
+    // UUID 选项：刷新（拉本机+历史设备）/ 套用所选 / 下拉变更同步手输框
+    if (document.getElementById('dev-uuid-refresh')) document.getElementById('dev-uuid-refresh').addEventListener('click', devRefreshUuid);
+    if (document.getElementById('dev-uuid-apply')) document.getElementById('dev-uuid-apply').addEventListener('click', devApplyUuid);
+    const _uuidSel0 = document.getElementById('dev-uuid-select');
+    if (_uuidSel0) _uuidSel0.addEventListener('change', () => {
+        const cu = document.getElementById('dev-uuid-custom');
+        if (cu) cu.value = _uuidSel0.value;
+        devApplyUuid();
+    });
+    // 打开设备 tab：预拉 本机+历史 设备 填 UUID 下拉
+    document.querySelectorAll('.obs-tab').forEach(_t0 => _t0.addEventListener('click', () => {
+        if (_t0.dataset.obs === 'device') devRefreshUuid();
+    }));
 
     // 恢复已存凭据
     const c = obsCreds();
@@ -1752,6 +1769,10 @@ async function loadDeviceInfo() {
         set('dev-weight', p.weight_kg || '68');
         set('dev-anchor-lat', p.anchor_lat || '');
         set('dev-anchor-lng', p.anchor_lng || '');
+        // UUID 选项：回填已保存的自定义 device_id（识别/手输/下拉 任一来源）
+        const _uuidBackfill = p.device_custom || '';
+        const _cu = document.getElementById('dev-uuid-custom');
+        if (_cu) _cu.value = _uuidBackfill;
         // E1：设备 id 跟当前登录账号走（没登录=全局默认）
         const didEl = document.getElementById('dev-device-id');
         if (didEl) {
@@ -1768,10 +1789,12 @@ function _devCollectProfile() {
     const plat = _devPlatform();
     const preset = gv('dev-preset') || 'android_redmi';
     const custom = preset === 'custom';
+    // UUID：手输 > 下拉选中 > single 识别框（优先级从高到低）
+    const _uuidSel = gv('dev-uuid-select') || gv('dev-uuid-custom') || gv('single-device-custom');
     return {
         platform: plat,
         device_preset: preset,
-        device_custom: gv('dev-device-custom') || gv('single-device-custom'),
+        device_custom: _uuidSel,
         shell_model: custom ? gv('dev-shell-model') : '',
         shell_brand: custom ? gv('dev-shell-brand') : '',
         shell_osver: custom ? gv('dev-shell-osver') : '',
@@ -1902,14 +1925,71 @@ async function devDetectReal() {
         if (d.ok && d.count > 0) {
             const dev = d.devices[0];
             const custom = document.getElementById('single-device-custom'); if (custom) custom.value = dev.device_id || '';
+            // 同步填「UUID 选项」手输框 + 下拉，让用户直接选用识别到的真机 UUID
+            const cu = document.getElementById('dev-uuid-custom'); if (cu) cu.value = dev.device_id || '';
+            devFillUuidSelect(d.devices);
             if (resEl) resEl.textContent = '√ 识别到 ' + d.count + ' 台设备：' + (dev.device_name||dev.device_id||'') + '（已填入自定义 device_id）';
         } else if (d.ok) {
             if (resEl) resEl.textContent = '已登录，但未拉到设备列表（接口不可用或无设备）';
         } else {
             if (resEl) resEl.textContent = '× ' + (d.error || '识别失败');
+            _obsDetectFailed('识别失败：' + (d.error || '账号不可登录'));
         }
+    } catch (e) {
+        if (resEl) resEl.textContent = '× ' + e.message;
+        _obsDetectFailed('识别异常：' + e.message);
         if (window.refreshLogIfVisible) window.refreshLogIfVisible();
-    } catch (e) { if (resEl) resEl.textContent = '× ' + e.message; }
+    }
+}
+// 识别失败/异常：同步打回顶部登录态为「未登录」并清空 记录/学期/违规 数据区，
+// 让用户明白 全部数据空白 = 未登录，而不是 数据没了
+function _obsDetectFailed(msg) {
+    try {
+        if (typeof obsClearCreds === 'function') obsClearCreds();
+        const st = document.getElementById('obs-state');
+        if (st) { st.textContent = msg; st.className = 'obs-state bad'; }
+        ['obs-records-list','obs-semester-info','obs-cheat-list'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = '<div class="obs-empty">' + escapeHtml(msg) + '</div>';
+        });
+        ['obs-records-body','obs-semester-body','obs-cheat-body','obs-rank-body'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = '<div class="obs-empty">' + escapeHtml(msg) + '</div>';
+        });
+    } catch (e) { /* 静默降级 */ }
+}
+// 把 识别到的设备 填进「UUID 选项」下拉（真机 device_id 可选用）
+function devFillUuidSelect(devices) {
+    const sel = document.getElementById('dev-uuid-select');
+    if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">不指定（用本机恒定 UUID）</option>';
+    (devices || []).forEach(d => {
+        if (!d || !d.device_id) return;
+        const o = document.createElement('option');
+        o.value = d.device_id;
+        const tag = d.source === 'local_history' ? '历史' : (d.source === 'local_persisted' ? '本机' : '识别');
+        o.textContent = '[' + tag + '] ' + (d.device_name || d.platform || '设备') + ' ' + d.device_id.slice(0, 8) + '…';
+        sel.appendChild(o);
+    });
+    if (cur) sel.value = cur;
+}
+// 刷新 UUID 下拉：拉 本机 + 历史 设备（不登录也能列）
+async function devRefreshUuid() {
+    try {
+        const h = await obsFetch('/api/device-history');
+        devFillUuidSelect(h.devices || []);
+    } catch (e) { /* 静默 */ }
+}
+// 套用所选 UUID：下拉或手输 任一 都写进 dev-uuid-custom，保存全局配置 即生效
+function devApplyUuid() {
+    const sel = document.getElementById('dev-uuid-select');
+    const cu = document.getElementById('dev-uuid-custom');
+    const resEl = document.getElementById('dev-detect-result');
+    const val = (sel && sel.value) ? sel.value : (cu ? cu.value.trim() : '');
+    if (cu) cu.value = val;
+    if (resEl) resEl.textContent = val ? '√ 已套用 UUID ' + val.slice(0, 8) + '…（保存全局配置后生效）' : '× 未选择 UUID（将用本机恒定 UUID）';
+    if (window.refreshLogIfVisible) window.refreshLogIfVisible();
 }
 
 // ---- helpers ----

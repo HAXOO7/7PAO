@@ -109,6 +109,22 @@
                             <div><span>指纹文件</span><b id="dev-device-file" class="mono-tag">~/.codex007/.codex007-device-id</b></div>
                             <div><span>提交台账</span><b id="dev-ledger" class="mono-tag">~/.codex007/submissions/</b></div>
                         </div>
+                        <!-- UUID 选项：用识别到的真机 device_id（下拉选或手输），保存进全局 device_profile.device_custom -->
+                        <div class="about-name" style="font-size:12px;margin:12px 0 6px">UUID（设备指纹，提交用）</div>
+                        <div class="dev-cfg-grid">
+                            <div class="dev-cfg-row"><label>使用识别到的 UUID（真机 device_id）</label>
+                                <div class="alt-row" style="gap:6px">
+                                    <select id="dev-uuid-select" class="obs-field" style="min-width:220px">
+                                        <option value="">不指定（用本机恒定 UUID）</option>
+                                    </select>
+                                    <button type="button" id="dev-uuid-refresh" class="btn btn-secondary btn-sm" style="padding:2px 8px">刷新</button>
+                                </div>
+                            </div>
+                            <div class="dev-cfg-row"><label>自定义 UUID（手输 device_id）</label>
+                                <input type="text" id="dev-uuid-custom" class="obs-field" placeholder="32 位 hex 或识别到的 device_id（留空=本机）">
+                            </div>
+                            <div class="dev-cfg-row" style="margin-top:2px"><button type="button" id="dev-uuid-apply" class="btn btn-primary btn-sm">套用所选 UUID</button></div>
+                        </div>
                         <div class="about-name" style="font-size:12px;margin:12px 0 6px">设备外壳（提交用）</div>
                         <div class="dev-platform-row">
                             <label class="dev-radio"><input type="radio" name="dev-platform" value="android" checked> Android</label>
