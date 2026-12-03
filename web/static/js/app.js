@@ -22,13 +22,8 @@ document.addEventListener('click', (e) => {
     }
 });
 
-// 识别我的设备：登录 + 拉账号真实设备列表，把 device_id 填入自定义外壳（安全稳定）
-document.addEventListener('click', (e) => {
-    if (e.target && e.target.id === 'detect-device-btn') {
-        detectMyDevice();
-    }
-});
-
+// 识别我的设备：登录 + 拉账号真实设备列表，把 device_id 填入「设备信息」tab 的下拉/自定义框
+// （C 单文件模式不再放识别按钮，统一在设备信息全局 tab 操作；此处仅保留 detectMyDevice 供 dev-detect-btn 调）
 async function detectMyDevice() {
     const res = document.getElementById('dev-detect-result');
     if (!res) return;
@@ -145,11 +140,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 // 设备外壳：选「自定义外壳」展开手输区，选预设则收起
 function initDeviceShellToggle() {
     const sel = document.getElementById('single-device-preset');
-    const grp = document.getElementById('device-shell-group');
-    if (!sel || !grp) return;
-    const sync = () => { grp.hidden = sel.value !== 'custom'; };
-    sel.addEventListener('change', sync);
-    sync();
+    // C 单文件模式已删自定义外壳手输区，外壳/品牌/机型统一在「设备信息」全局 tab 配置
+    // 这里只保留：选 custom 时把自定义 device_id 输入框的焦点提示（无 UI 变化）
 }
 
 // 加载并展示应用版本号（来自 /api/version 的 Python 侧元数据）
@@ -445,6 +437,9 @@ async function loadTracks() {
         const select = document.getElementById('track-select');
         // 用 DOM API 构建（name 来自 JSON 文件的任意文本，禁止拼入 innerHTML 防存储型 XSS）
         select.replaceChildren();
+        // 「纯城市+经纬度」模式：不读轨迹文件，现场合成环形轨迹（Neko 对齐），
+        // 需要表单/全局配置里的 anchor_lat/anchor_lng。放在最前方便手选。
+        select.add(new Option('纯城市+经纬度（不读轨迹文件）', 'none'));
         tracks.forEach(t => select.add(new Option(`${t.name} (${t.lap_distance_km}km/圈)`, t.id)));
 
         // 默认选中「冰岛环岛」轨迹（异地锚点默认），保证地图/预览默认画在冰岛，
@@ -984,6 +979,13 @@ function collectDailyFormData() {
         apply_correction: !(document.getElementById('daily-no-correction')?.checked ?? false),
         enable_pace_fluctuation: !(document.getElementById('daily-no-fluctuation')?.checked ?? false),
         output_format: getSelectedFormat(),
+        // B1：A/D 也跟随全局 城市/经纬度/海拔/形态/输出（设备信息 tab 一处填好 ABCD 共用）
+        city: (document.getElementById('daily-city')?.value || '').trim() || undefined,
+        anchor_lat: (function(){ var v = document.getElementById('daily-anchor-lat'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        anchor_lng: (function(){ var v = document.getElementById('daily-anchor-lng'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        altitude_min: (function(){ var v = document.getElementById('daily-alt-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        altitude_max: (function(){ var v = document.getElementById('daily-alt-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        pace_profile: (document.getElementById('daily-pace-profile')?.value || 'shape'),
     };
 }
 
@@ -1009,6 +1011,13 @@ function collectTotalFormData() {
         duration_min: (function(){ var v = document.getElementById('total-duration-min'); return v && v.value ? parseFloat(v.value) : undefined; })(),
         output_dir: document.getElementById('total-output-dir').value,
         output_format: getSelectedFormat(),
+        // B1：B 也跟随全局 城市/经纬度/海拔/形态/输出
+        city: (document.getElementById('total-city')?.value || '').trim() || undefined,
+        anchor_lat: (function(){ var v = document.getElementById('total-anchor-lat'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        anchor_lng: (function(){ var v = document.getElementById('total-anchor-lng'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        altitude_min: (function(){ var v = document.getElementById('total-alt-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        altitude_max: (function(){ var v = document.getElementById('total-alt-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        pace_profile: (document.getElementById('total-pace-profile')?.value || 'shape'),
     };
 }
 
@@ -1039,13 +1048,8 @@ function collectSingleFormData() {
         pace_profile: (function(){ var v = document.getElementById('single-pace-profile'); return v ? v.value : 'shape'; })(),
         device_preset: document.getElementById('single-device-preset').value,
         device_custom: (document.getElementById('single-device-custom')?.value || '').trim() || undefined,
-        // 自定义外壳（选「自定义外壳」时展开手输）：系统/机型/品牌/版本/像素
-        device_shell_os: (document.getElementById('single-device-os')?.value || '').trim() || undefined,
-        device_shell_model: (document.getElementById('single-device-model')?.value || '').trim() || undefined,
-        device_shell_brand: (document.getElementById('single-device-brand')?.value || '').trim() || undefined,
-        device_shell_osver: (document.getElementById('single-device-osver')?.value || '').trim() || undefined,
-        device_shell_ppixel: (document.getElementById('single-device-ppixel')?.value || '').trim() || undefined,
-        device_shell_lpixel: (document.getElementById('single-device-lpixel')?.value || '').trim() || undefined,
+        // 自定义外壳（系统/机型/品牌/版本/像素）统一走「设备信息」全局 tab 的 device_profile，
+        // C 单文件模式不再手输外壳，只保留识别到的 device_id（single-device-custom）
         city: document.getElementById('single-city').value || '冰岛',
         altitude_min: (function(){ var v = document.getElementById('single-alt-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
         altitude_max: (function(){ var v = document.getElementById('single-alt-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
@@ -1090,6 +1094,13 @@ function collectDatesFormData() {
         duration_min: (function(){ var v = document.getElementById('dates-duration-min'); return v && v.value ? parseFloat(v.value) : undefined; })(),
         output_dir: document.getElementById('dates-output-dir').value,
         output_format: getSelectedFormat(),
+        // B1：D 也跟随全局 城市/经纬度/海拔/形态/输出
+        city: (document.getElementById('dates-city')?.value || '').trim() || undefined,
+        anchor_lat: (function(){ var v = document.getElementById('dates-anchor-lat'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        anchor_lng: (function(){ var v = document.getElementById('dates-anchor-lng'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        altitude_min: (function(){ var v = document.getElementById('dates-alt-min'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        altitude_max: (function(){ var v = document.getElementById('dates-alt-max'); return v && v.value !== '' ? parseFloat(v.value) : undefined; })(),
+        pace_profile: (document.getElementById('dates-pace-profile')?.value || 'shape'),
     };
 }
 
@@ -1211,6 +1222,18 @@ async function directUpload() {
         showMessage('请先生成一条数据', 'error');
         return;
     }
+    // 取当前激活的生成模式（A daily / B total / C single / D dates），
+    // 让 直接上传 用对应模式的城市/经纬度/时长/配速形态，而不总是 C
+    const _activeMode = (function () {
+        const el = document.querySelector('.mode-content.active');
+        const m = el && el.id ? el.id.replace('-mode', '') : '';
+        return m || 'single';
+    })();
+    const _p = (id) => { const el = document.getElementById(id); return el ? el : null; };
+    const _cityEl = _p(_activeMode + '-city') || _p('single-city');
+    const _latEl  = _p(_activeMode + '-anchor-lat') || _p('single-anchor-lat');
+    const _lngEl  = _p(_activeMode + '-anchor-lng')  || _p('single-anchor-lng');
+    const _profEl = _p(_activeMode + '-pace-profile') || _p('single-pace-profile');
     const phone = prompt('账号手机号：', '');
     if (!phone) return;
     const password = prompt('账号密码：', '');
@@ -1218,14 +1241,16 @@ async function directUpload() {
 
     const preset = (document.getElementById('single-device-preset') || {}).value || 'android_redmi';
     const refEl = document.getElementById('single-ref');
-    const cityEl = document.getElementById('single-city');
-    const durEl = document.getElementById('single-duration-min');
+    const durEl = _p(_activeMode + '-duration-min') || _p('single-duration-min');
 
     const ok = confirm('直接上传将真实落到该账号（运动世界校园）\n数据不符会拒传（fail-closed）\n确认上传？');
     if (!ok) return;
 
     showMessage('上传中（登录→校验→提交）...', 'loading');
     try {
+        const _city = (_cityEl && _cityEl.value || '').trim();
+        const _lat  = (_latEl  && _latEl.value  !== '' ? parseFloat(_latEl.value)  : undefined);
+        const _lng  = (_lngEl  && _lngEl.value  !== '' ? parseFloat(_lngEl.value)  : undefined);
         const body = {
             phone, password,
             track_id: (document.getElementById('track-select') || {}).value || 'iceland_loop',
@@ -1235,7 +1260,12 @@ async function directUpload() {
             start_time: (document.getElementById('single-start-time') || {}).value || '07:00',
             device_preset: preset,
             ref_rrid: (refEl && refEl.value || '').trim(),
-            city: (cityEl && cityEl.value || '冰岛').trim(),
+            city: _city || '冰岛',
+            anchor_lat: _lat,
+            anchor_lng: _lng,
+            pace_profile: (_profEl && _profEl.value) || 'shape',
+            altitude_min: (_p(_activeMode + '-alt-min')||{}).value || undefined,
+            altitude_max: (_p(_activeMode + '-alt-max')||{}).value || undefined,
             confirm: true
         };
         const r = await fetch('/api/submit', {
@@ -1641,9 +1671,15 @@ async function devSaveProfile() {
     const resEl = document.getElementById('dev-save-result');
     const payload = _devCollectProfile();
     try {
-        await obsFetch('/api/device-profile', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        const j = await obsFetch('/api/device-profile', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
         _devSyncToForm(payload);
-        if (resEl) resEl.textContent = '√ 已保存全局配置（A·B·C·D 共用，UUID 不变）';
+        if (resEl) {
+            if (j && j.location_ok) {
+                resEl.textContent = '√ 已保存全局配置（A·B·C·D 共用，UUID 不变，城市+经纬度已配置）';
+            } else {
+                resEl.textContent = '√ 已保存，但 ' + ((j && j.location_warning) || '城市/经纬度未配置，真提交会被拦截');
+            }
+        }
         if (window.refreshLogIfVisible) window.refreshLogIfVisible();
     } catch (e) { if (resEl) resEl.textContent = '× ' + e.message; }
 }
@@ -1671,15 +1707,8 @@ function _devSyncToForm() {
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     const custom = (document.getElementById('dev-preset')||{}).value === 'custom';
     set('single-device-preset', custom ? 'custom' : ((document.getElementById('dev-preset')||{}).value || 'android_redmi'));
-    if (custom) {
-        set('single-device-os', _devPlatform());
-        set('single-device-model', document.getElementById('dev-shell-model').value);
-        set('single-device-brand', document.getElementById('dev-shell-brand').value);
-        const osver = document.getElementById('dev-shell-osver').value;
-        if (osver) set('single-device-osver', osver);
-        const pp = document.getElementById('dev-shell-ppixel').value; if (pp) set('single-device-ppixel', pp);
-        const lp = document.getElementById('dev-shell-lpixel').value; if (lp) set('single-device-lpixel', lp);
-    }
+    // 自定义外壳（系统/机型/品牌）统一在「设备信息」全局 tab 配置；C 单文件模式不再手输外壳。
+    // 这里只把 preset=custom 同步过去，外壳细节由后端 device_profile 提供。
     // 保存全局配置后，把全局值回显到单文件生成表单（所见即所得：
     // 配速区间/城市/海拔/参考/形态/输出 同步过去，生成时后端 _merge_global_profile
     // 也用同一份全局值，前后端一致）
@@ -1694,6 +1723,26 @@ function _devSyncToForm() {
     set('single-weight', document.getElementById('dev-weight') ? document.getElementById('dev-weight').value : '');
     set('single-anchor-lat', document.getElementById('dev-anchor-lat') ? document.getElementById('dev-anchor-lat').value : '');
     set('single-anchor-lng', document.getElementById('dev-anchor-lng') ? document.getElementById('dev-anchor-lng').value : '');
+    // 识别到的 device_id：全局 tab 识别后回显到 C 的自定义输入框（可选粘用）
+    const _dc = document.getElementById('single-device-custom');
+    if (_dc && custom) { /* 保留已有值，不覆盖 */ }
+
+    // B1：城市/经纬度/海拔/形态 同步回显到 A(daily)/B(total)/D(dates)，
+    // 让「设备信息」全局配置一改，ABCD 四个生成模式都跟随（所见即所得）
+    const _city = document.getElementById('dev-city') ? document.getElementById('dev-city').value : '冰岛';
+    const _lat = document.getElementById('dev-anchor-lat') ? document.getElementById('dev-anchor-lat').value : '';
+    const _lng = document.getElementById('dev-anchor-lng') ? document.getElementById('dev-anchor-lng').value : '';
+    const _altMin = document.getElementById('dev-alt-min') ? document.getElementById('dev-alt-min').value : '';
+    const _altMax = document.getElementById('dev-alt-max') ? document.getElementById('dev-alt-max').value : '';
+    const _prof = document.getElementById('dev-pace-profile') ? document.getElementById('dev-pace-profile').value : 'shape';
+    ['daily','total','dates'].forEach(prefix => {
+        set(prefix + '-city', _city);
+        set(prefix + '-anchor-lat', _lat);
+        set(prefix + '-anchor-lng', _lng);
+        set(prefix + '-alt-min', _altMin);
+        set(prefix + '-alt-max', _altMax);
+        set(prefix + '-pace-profile', _prof);
+    });
 }
 async function devApplyShell() {
     _devSyncToForm();

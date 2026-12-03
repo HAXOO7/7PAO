@@ -313,6 +313,36 @@
                                     <label for="daily-output-dir">输出目录</label>
                                     <input type="text" id="daily-output-dir" value="output">
                                 </div>
+                                <div class="form-group">
+                                    <label for="daily-city">城市（异地锚点，全局）</label>
+                                    <input type="text" id="daily-city" value="冰岛" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-anchor-lat">起点纬度（必填，与城市一致）</label>
+                                    <input type="number" id="daily-anchor-lat" step="0.000001" placeholder="如 31.2304" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-anchor-lng">起点经度（必填，与城市一致）</label>
+                                    <input type="number" id="daily-anchor-lng" step="0.000001" placeholder="如 121.4737" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-alt-min">海拔区间 (m，留空自动)</label>
+                                    <div class="alt-row">
+                                        <input type="number" id="daily-alt-min" step="0.5" placeholder="如 92">
+                                        <span>~</span>
+                                        <input type="number" id="daily-alt-max" step="0.5" placeholder="如 108">
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="daily-pace-profile">配速形态（每公里起伏）</label>
+                                    <select id="daily-pace-profile">
+                                        <option value="shape" selected>前快·中慢·末冲（默认）</option>
+                                        <option value="uniform">全程均匀</option>
+                                        <option value="even_pace">负分割（越跑越快）</option>
+                                        <option value="positive">正分割（越跑越慢）</option>
+                                        <option value="random">纯随机波动</option>
+                                    </select>
+                                </div>
                             </div>
                             <div class="run-bar">
                                 <button type="submit" class="btn btn-primary">开始生成</button>
@@ -386,6 +416,36 @@
                                     <label for="total-output-dir">输出目录</label>
                                     <input type="text" id="total-output-dir" value="output">
                                 </div>
+                                <div class="form-group">
+                                    <label for="total-city">城市（异地锚点，全局）</label>
+                                    <input type="text" id="total-city" value="冰岛" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-anchor-lat">起点纬度（必填，与城市一致）</label>
+                                    <input type="number" id="total-anchor-lat" step="0.000001" placeholder="如 31.2304" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-anchor-lng">起点经度（必填，与城市一致）</label>
+                                    <input type="number" id="total-anchor-lng" step="0.000001" placeholder="如 121.4737" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-alt-min">海拔区间 (m，留空自动)</label>
+                                    <div class="alt-row">
+                                        <input type="number" id="total-alt-min" step="0.5" placeholder="如 92">
+                                        <span>~</span>
+                                        <input type="number" id="total-alt-max" step="0.5" placeholder="如 108">
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="total-pace-profile">配速形态（每公里起伏）</label>
+                                    <select id="total-pace-profile">
+                                        <option value="shape" selected>前快·中慢·末冲（默认）</option>
+                                        <option value="uniform">全程均匀</option>
+                                        <option value="even_pace">负分割（越跑越快）</option>
+                                        <option value="positive">正分割（越跑越慢）</option>
+                                        <option value="random">纯随机波动</option>
+                                    </select>
+                                </div>
                             </div>
                             <div class="run-bar">
                                 <button type="submit" class="btn btn-primary">开始生成</button>
@@ -458,34 +518,13 @@
                                         <option value="ios_iphone13mini">iOS · iPhone 13 mini (17)</option>
                                         <option value="android_xiaomi13">Android · 小米13</option>
                                         <option value="android_oppo">Android · OPPO</option>
-                                        <option value="custom">自定义外壳（系统/机型/品牌 手输）</option>
+                                        <option value="custom">自定义（识别到的 device_id 填入下方）</option>
                                     </select>
                                 </div>
                                 <div class="form-group">
-                                    <label for="single-device-preset">识别我的设备（登录后拉真实 device_id，填入自定义）</label>
-                                    <div class="dev-detect-row">
-                                        <button type="button" id="detect-device-btn" class="btn btn-secondary btn-sm">识别我的设备</button>
-                                        <span id="dev-detect-result" class="dev-detect-result"></span>
-                                    </div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="single-device-custom">自定义 device_id（识别后填入，留空用预设）</label>
-                                    <input type="text" id="single-device-custom" placeholder="识别到的 device_id 粘这里" autocomplete="off">
-                                </div>
-                                <div class="form-group" id="device-shell-group" hidden>
-                                    <label for="single-device-os">自定义外壳：系统 / 机型 / 品牌（选「自定义外壳」时展开）</label>
-                                    <div class="shell-grid">
-                                        <select id="single-device-os">
-                                            <option value="android">Android</option>
-                                            <option value="ios">iOS</option>
-                                        </select>
-                                        <input type="text" id="single-device-model" placeholder="机型 如 Xiaomi 13">
-                                        <input type="text" id="single-device-brand" placeholder="品牌 如 小米">
-                                        <input type="text" id="single-device-osver" placeholder="系统版本 如 14 / 17.0">
-                                        <input type="text" id="single-device-ppixel" placeholder="物理像素 如 1080x2400">
-                                        <input type="text" id="single-device-lpixel" placeholder="逻辑像素 如 393x873">
-                                    </div>
-                                    <div class="field-hint">留空项按平台惯例推导；核心仍用持久化 device_id（同账号恒定，安全稳定）</div>
+                                    <label for="single-device-custom">识别到的 device_id（留空用预设 / 全局配置；识别在「设备信息」tab 做）</label>
+                                    <input type="text" id="single-device-custom" placeholder="识别到的 device_id 粘这里，留空用预设" autocomplete="off">
+                                    <div class="field-hint">外壳/品牌/机型/系统的自定义在「设备信息」全局配置里做（一处填好 ABCD 跟随）；这里只保留识别到的 device_id 输入</div>
                                 </div>
                                 <div class="form-group">
                                     <label for="single-city">城市 (异地锚点)</label>
@@ -598,6 +637,36 @@
                                 <div class="form-group">
                                     <label for="dates-output-dir">输出目录</label>
                                     <input type="text" id="dates-output-dir" value="output">
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-city">城市（异地锚点，全局）</label>
+                                    <input type="text" id="dates-city" value="冰岛" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-anchor-lat">起点纬度（必填，与城市一致）</label>
+                                    <input type="number" id="dates-anchor-lat" step="0.000001" placeholder="如 31.2304" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-anchor-lng">起点经度（必填，与城市一致）</label>
+                                    <input type="number" id="dates-anchor-lng" step="0.000001" placeholder="如 121.4737" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-alt-min">海拔区间 (m，留空自动)</label>
+                                    <div class="alt-row">
+                                        <input type="number" id="dates-alt-min" step="0.5" placeholder="如 92">
+                                        <span>~</span>
+                                        <input type="number" id="dates-alt-max" step="0.5" placeholder="如 108">
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="dates-pace-profile">配速形态（每公里起伏）</label>
+                                    <select id="dates-pace-profile">
+                                        <option value="shape" selected>前快·中慢·末冲（默认）</option>
+                                        <option value="uniform">全程均匀</option>
+                                        <option value="even_pace">负分割（越跑越快）</option>
+                                        <option value="positive">正分割（越跑越慢）</option>
+                                        <option value="random">纯随机波动</option>
+                                    </select>
                                 </div>
                             </div>
                             <div class="run-bar">

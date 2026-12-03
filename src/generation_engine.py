@@ -56,6 +56,42 @@ class GenerationEngine:
 
         logger.info("生成引擎初始化完成")
 
+    @staticmethod
+    def _synthetic_loop(anchor: tuple, distance_m: float, seed: int = 20261203) -> list:
+        """城市+经纬度模式（track_id='none'，Neko 对齐）：现场合成一个闭合环形轨迹。
+
+        不依赖任何轨迹预设文件。围绕 anchor(lat,lng) 画一个周长≈distance_m 的
+        椭圆环（长轴=短轴的 1.4 倍），24 个采样点。之后由 _translate_to_anchor
+        保证坐标与城市一致。
+        """
+        import math
+        from src.core.models import GeoPoint
+
+        lat, lng = float(anchor[0]), float(anchor[1])
+        m_per_deg_lat = 111320.0
+        m_per_deg_lng = 111320.0 * math.cos(math.radians(lat))
+        if m_per_deg_lng <= 0:
+            m_per_deg_lng = 1.0
+        # 椭圆：2π*b*( (1 + (a/b)^2)/2 ) = 近似周长 P；设 a=1.4b，解 b
+        # P ≈ 2πb * (1 + 1.96)/2 = 2πb*1.48 ≈ 9.314*b → b = P/9.314
+        b_m = distance_m / 9.314
+        a_m = b_m * 1.4
+        n = 24
+        pts = []
+        # 固定相位偏移让不同距离起点不重合，视觉更自然
+        phase = (seed % 360) * math.pi / 180.0
+        for i in range(n):
+            t = 2.0 * math.pi * i / n + phase
+            dx_m = a_m * math.cos(t)
+            dy_m = b_m * math.sin(t)
+            plng = lng + dx_m / m_per_deg_lng
+            plat = lat + dy_m / m_per_deg_lat
+            # 越出合法范围钳制（GCJ-02 与 WGS-84 经度都在 -180~180）
+            plat = max(-89.9, min(89.9, plat))
+            plng = max(-179.9, min(179.9, plng))
+            pts.append(GeoPoint(longitude=plng, latitude=plat))
+        return pts
+
     def generate_daily(
         self,
         start_date: datetime.date,
@@ -212,8 +248,21 @@ class GenerationEngine:
         results: list[GenerationResult] = []
 
         # 加载轨迹
-        track_def = self._config_manager.load_track(config.track_id)
-        analyzer = TrackAnalyzer(track_def.base_coordinates)
+        if (config.track_id or "").strip().lower() == "none":
+            # 城市+经纬度模式：不读文件，现场合成环形轨迹（Neko 对齐）
+            _anchor = (config.anchor_lat, config.anchor_lng)
+            if _anchor[0] is None or _anchor[1] is None:
+                raise ValueError(
+                    "track_id=none（纯城市+经纬度）需要起点经纬度：请在设备信息全局配置或表单里填 anchor_lat/anchor_lng"
+                )
+            # 用最大计划距离作为环形周长估算（生成时 _translate 会精修）
+            _max_km = max((p.distance_km for p in plans), default=5.0)
+            base_coords = self._synthetic_loop(_anchor, _max_km * 1000.0)
+            analyzer = TrackAnalyzer(base_coords)
+        else:
+            track_def = self._config_manager.load_track(config.track_id)
+            base_coords = track_def.base_coordinates
+            analyzer = TrackAnalyzer(base_coords)
         analysis = analyzer.analyze_track()
 
         # Fitness files use WGS-84 while track definitions stay in GCJ-02.

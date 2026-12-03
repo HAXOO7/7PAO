@@ -591,6 +591,8 @@ def generate_daily():
         engine = GenerationEngine(_config_manager)
         _dur_min = data.get("duration_min")
         _dur_min = float(_dur_min) if _dur_min else 0
+        # A/B/D 也能看完整报告 + 直接上传：生成每个文件的 HTML 报告
+        config.create_report = True
         results = engine.generate_daily(start, end, min_km, max_km, config, duration_min=_dur_min)
 
         _cleanup_old_jobs()
@@ -607,6 +609,9 @@ def generate_daily():
             "total_files": len(results),
             "files": [_result_to_dict(r) for r in results],
             "download_url": f"/api/download/{job_id}",
+            # 多文件：第一个文件的完整报告 HTML，供「查看完整报告」模态框（对照官方）
+            "report_html": _read_report(getattr(results[0], "report_path", "") or "") if results else "",
+            "report_path": (getattr(results[0], "report_path", "") or "") if results else "",
         })
     except Exception as e:
         logger.error("生成失败: %s", e, exc_info=True)
@@ -638,6 +643,8 @@ def generate_total():
         engine = GenerationEngine(_config_manager)
         _dur_min = data.get("duration_min")
         _dur_min = float(_dur_min) if _dur_min else 0
+        # B 也能看完整报告 + 直接上传：生成每个文件的 HTML 报告
+        config.create_report = True
         results = engine.generate_total(start, end, total_km, config, duration_min=_dur_min)
 
         _cleanup_old_jobs()
@@ -654,6 +661,8 @@ def generate_total():
             "total_files": len(results),
             "files": [_result_to_dict(r) for r in results],
             "download_url": f"/api/download/{job_id}",
+            "report_html": _read_report(getattr(results[0], "report_path", "") or "") if results else "",
+            "report_path": (getattr(results[0], "report_path", "") or "") if results else "",
         })
     except Exception as e:
         logger.error("生成失败: %s", e, exc_info=True)
@@ -782,6 +791,8 @@ def generate_dates():
         from src.generation_engine import GenerationEngine
 
         engine = GenerationEngine(_config_manager)
+        # D 也能看完整报告 + 直接上传：生成每个文件的 HTML 报告
+        config.create_report = True
         results = engine.generate_dates(dates, min_km, max_km, config)
 
         _cleanup_old_jobs()
@@ -802,6 +813,8 @@ def generate_dates():
             "total_files": len(results),
             "files": [_result_to_dict(r) for r in results],
             "download_url": f"/api/download/{job_id}",
+            "report_html": _read_report(getattr(results[0], "report_path", "") or "") if results else "",
+            "report_path": (getattr(results[0], "report_path", "") or "") if results else "",
         })
     except Exception as e:
         logger.error("生成失败: %s", e, exc_info=True)
@@ -1320,7 +1333,18 @@ def device_profile_save():
     logger.info("√ 保存全局设备配置：预设=%s 城市=%s 形态=%s 输出=%s",
                 merged.get("device_preset"), merged.get("city"),
                 merged.get("pace_profile"), merged.get("output_format"))
-    return jsonify({"ok": True, **merged})
+    # 保存即校验城市+经纬度（Neko 对齐）：城市空/==默认占位「冰岛」/经纬度没填 → 存下了
+    # 但提交必被拦，所以这里给出 warning 提示，避免"冰岛默认值被存成真实配置"的误解。
+    from src.core.helpers import is_configured_location, location_block_reason, DEFAULT_CITY_PLACEHOLDER
+    _ok_loc = is_configured_location(
+        merged.get("city", ""), merged.get("anchor_lat", ""), merged.get("anchor_lng", "")
+    )
+    _warn = ""
+    if not _ok_loc:
+        _warn = location_block_reason(
+            merged.get("city", ""), merged.get("anchor_lat", ""), merged.get("anchor_lng", "")
+        )
+    return jsonify({"ok": True, "location_ok": _ok_loc, "location_warning": _warn, **merged})
 
 
 def direct_submit():
@@ -1395,6 +1419,11 @@ def direct_submit():
             "device_preset": data.get("device_preset") or "android_redmi",
             "city": data.get("city") or "冰岛",
             "pace_profile": data.get("pace_profile") or "shape",
+            # A/B/C/D 城市+经纬度一致：直接上传也带上请求里的锚点（没给则全局 _merge 补）
+            "anchor_lat": data.get("anchor_lat"),
+            "anchor_lng": data.get("anchor_lng"),
+            "altitude_min": data.get("altitude_min"),
+            "altitude_max": data.get("altitude_max"),
         })
         if args.duration_min > 0:
             _pace = round(args.duration_min / distance, 2)
