@@ -19,5 +19,7 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-      - run: pip install -r requirements.txt
+      # 测试会 import src.submit（依赖 requests/cryptography/numpy/opencv-headless），
+      # 三个 requirements 都装，避免 CI 收集阶段 ModuleNotFoundError: requests
+      - run: pip install -r requirements.txt -r requirements-submit.txt
       - run: python -m pytest
