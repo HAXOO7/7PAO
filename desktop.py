@@ -40,8 +40,10 @@ if sys.stderr is None:
 
 logger = logging.getLogger("desktop")
 
-# Windows 命名互斥体（单实例）与错误码
-_MUTEX_NAME = "CampusRunningDataGeneration_SingleInstance"
+# Windows 命名互斥体（单实例）与错误码。
+# 单实例锁改为「按安装目录」而非「整台机器」：互斥体名带 exe 所在目录指纹。
+# 同一目录开两次仍拦（防手滑双击）；不同目录（不同安装/不同 fork 副本）可并存。
+_MUTEX_BASE = "Codex007_SingleInstance_"
 _ERROR_ALREADY_EXISTS = 183
 
 # 桌面模式固定绑定本机回环地址：不对外监听，也不触发防火墙弹窗
@@ -126,26 +128,36 @@ def _fatal(title: str, message: str) -> None:
 
 
 def _check_single_instance() -> bool:
-    """Windows 命名互斥体单实例检查
+    """Windows 命名互斥体单实例检查（按安装目录）
 
-    已有实例时弹窗提示并返回 False。互斥体句柄随进程生命周期持有，
-    进程退出时由系统自动回收，无需显式释放。
+    互斥体名 = _MUTEX_BASE + exe所在目录短哈希。同目录开两次仍拦（防手滑双击）；
+    不同目录（不同安装/不同 fork 副本）互不冲突，可并存。句柄随进程持有，退出回收。
 
     Returns:
-        允许本次启动返回 True；已有实例在运行返回 False；
-        非 Windows 平台直接放行
+        允许本次启动返回 True；同目录已有实例返回 False；非 Windows 平台直接放行
     """
     if sys.platform != "win32":
         return True
+    import hashlib
+    # 目录指纹：exe 所在目录绝对路径的 sha1 前 8 位（frozen=exe 旁；源码=仓库根）
+    try:
+        if is_frozen():
+            _here = os.path.dirname(os.path.abspath(sys.executable))
+        else:
+            _here = os.path.dirname(os.path.abspath(__file__))
+        _fp = hashlib.sha1(_here.replace("\\", "/").lower().encode("utf-8")).hexdigest()[:8]
+    except Exception:  # noqa: BLE001
+        _fp = "default"
+    _mutex_name = _MUTEX_BASE + _fp
     # use_last_error=True：ctypes 在调用返回瞬间捕获 GetLastError 快照，
     # 避免共享 windll 缓存实例时被后续 ctypes 内部调用污染
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     # 返回句柄被刻意忽略；互斥体句柄随进程生命周期持有，退出由系统回收
-    kernel32.CreateMutexW(None, False, _MUTEX_NAME)
+    kernel32.CreateMutexW(None, False, _mutex_name)
     if ctypes.get_last_error() != _ERROR_ALREADY_EXISTS:
         return True
-    logger.warning("互斥体已存在，程序已在运行，拒绝重复启动")
-    _fatal("程序已在运行", "codex007已经打开，请查看任务栏中的已有窗口。")
+    logger.warning("同目录互斥体已存在（%s），拒绝重复启动", _mutex_name)
+    _fatal("程序已在运行", "codex007已经打开（同一安装目录），请查看任务栏中的已有窗口。")
     return False
 
 
