@@ -1268,7 +1268,11 @@ async function directUpload() {
             altitude_max: (_p(_activeMode + '-alt-max')||{}).value || undefined,
             confirm: true
         };
-        const r = await fetch('/api/submit', {
+        // 多日生成 → 逐天批量上传（/api/submit-all）；单条 → /api/submit
+        const _multi = lastGenResult.files && lastGenResult.files.length > 1;
+        const _endpoint = _multi ? '/api/submit-all' : '/api/submit';
+        if (_multi) body.job_id = lastGenResult.job_id;
+        const r = await fetch(_endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
@@ -1278,12 +1282,23 @@ async function directUpload() {
             showMessage('上传失败: ' + (j.error || r.status), 'error');
             return;
         }
-        if (j.ok) {
-            showMessage('上传成功: ' + (j.message || ''), 'success');
-        } else if (j.dry_run) {
-            showMessage('dry-run（未提交）: ' + (j.message || ''), 'loading');
+        if (_multi) {
+            // 批量：逐天结果汇总
+            const okN = j.ok_count ?? 0, tot = j.total ?? 0;
+            if (j.ok) showMessage('批量上传成功: ' + (j.message || ('已传 ' + okN + '/' + tot + ' 天')) + (j.dry_run ? '（dry-run 未真传）' : ''), j.dry_run ? 'loading' : 'success');
+            else if (j.dry_run) showMessage('批量 dry-run（未真传）: ' + (j.message || ''), 'loading');
+            else {
+                const stopped = (j.items || []).find(it => it.stopped);
+                showMessage('批量部分完成: ' + okN + '/' + tot + ' 天' + (stopped ? '（' + stopped.date + ' 被拦停止）' : ''), 'error');
+            }
         } else {
-            showMessage('已拦截: ' + (j.blocked_reason || j.message || ''), 'error');
+            if (j.ok) {
+                showMessage('上传成功: ' + (j.message || ''), 'success');
+            } else if (j.dry_run) {
+                showMessage('dry-run（未提交）: ' + (j.message || ''), 'loading');
+            } else {
+                showMessage('已拦截: ' + (j.blocked_reason || j.message || ''), 'error');
+            }
         }
         if (window.refreshLogIfVisible) window.refreshLogIfVisible();
     } catch (e) {

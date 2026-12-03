@@ -195,6 +195,7 @@ def create_app() -> Flask:
     # GUI 直连：报告内嵌 + 直接上传（fail-closed，数据不符拒传）
     app.add_url_rule("/api/report/<job_id>", "get_report", get_report, methods=["GET"])
     app.add_url_rule("/api/submit", "direct_submit", direct_submit, methods=["POST"])
+    app.add_url_rule("/api/submit-all", "submit_all", submit_all, methods=["POST"])
     app.add_url_rule("/api/detect-device", "detect_device", detect_device, methods=["GET"])
     app.add_url_rule("/api/device-info", "device_info", device_info, methods=["GET"])
     app.add_url_rule("/api/device-info/random", "device_info_random", device_info_random, methods=["POST"])
@@ -1482,6 +1483,167 @@ def direct_submit():
         })
     except Exception as e:  # noqa: BLE001
         logger.error("direct_submit 失败: %s", e, exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+def submit_all():
+    """POST /api/submit-all：批量上传某 job 生成的 N 天（多天/多日生成逐天上）。
+
+    复用最近一次生成 job 的每条记录，按日期逐条登录→参考→生成点位→提交
+    （默认 dry-run，confirm=True 才真提交；fail-closed，任一天数据不符即停）。
+    单条走 /api/submit，多日才走这里。
+    """
+    import datetime as _dt
+    import types
+
+    data = request.get_json() or {}
+    phone = (data.get("phone") or "").strip()
+    password = data.get("password") or ""
+    if not phone or not password:
+        return jsonify({"error": "缺少账号/密码"}), 400
+    job_id = (data.get("job_id") or "").strip()
+    confirm = bool(data.get("confirm", False))
+
+    # 取该 job 的生成结果（date/distance/duration）逐条提交
+    results = _generation_jobs.get(job_id)
+    if not results:
+        return jsonify({"error": "未找到该 job 的生成记录，请重新生成后再上传"}), 400
+
+    # 城市+经纬度一致性校验（同 /api/submit）
+    from src.core.helpers import is_configured_location, location_block_reason
+    _city_chk = (data.get("city") or _load_dev_profile().get("city") or "").strip()
+    _lat_chk = (data.get("anchor_lat") or _load_dev_profile().get("anchor_lat") or "").strip()
+    _lng_chk = (data.get("anchor_lng") or _load_dev_profile().get("anchor_lng") or "").strip()
+    if not is_configured_location(_city_chk, _lat_chk, _lng_chk):
+        return jsonify({
+            "error": "未配置城市/定位锚点：%s" % location_block_reason(_city_chk, _lat_chk, _lng_chk),
+            "blocked_reason": "location_not_configured",
+        }), 400
+
+    try:
+        from src.submit import platform_login, reference, SubmitFlow
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"error": "submit 依赖缺失: %s" % e}), 502
+
+    try:
+        uid = (data.get("uid") or "").strip()
+        flow0, _dev_tag = _build_submit_device(uid or phone, data)
+        client = flow0.client
+        try:
+            sess = platform_login(client, phone, password, log=logger.info)
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"error": "登录失败（接口不可用）: %s" % e}), 502
+        client.with_credentials(uid=sess["uid"], token=sess["token"], unid=sess.get("unid"))
+
+        # 参考记录（手动 rrid 优先 / 自动达标），整个批量共用一次
+        ref_rrid = (data.get("ref_rrid") or "").strip()
+        anchor_spm = None
+        try:
+            if ref_rrid:
+                anchor = reference.manual_reference(client, [int(ref_rrid)], log=logger.info)
+            else:
+                anchor = reference.auto_reference(client, log=logger.info)
+            anchor_spm = getattr(anchor, "avg_step_freq", None) if getattr(anchor, "active", False) else None
+        except Exception:  # noqa: BLE001
+            anchor_spm = None
+
+        _spreset, _sshell = _submit_device_spec(data)
+        _w_req = str(data.get("weight_kg") or "").strip()
+        _w_prof = str(_load_dev_profile().get("weight_kg") or "").strip()
+        _w = 68.0
+        if _w_req:
+            try:
+                _w = float(_w_req)
+            except ValueError:
+                pass
+        elif _w_prof:
+            try:
+                _w = float(_w_prof)
+            except ValueError:
+                pass
+
+        from main import _build_track_for_check
+        engine = GenerationEngine(_config_manager)
+
+        total = len(results)
+        ok_count = 0
+        done = 0
+        items = []
+        for idx, result in enumerate(results):
+            date_s = result.date.strftime("%Y-%m-%d")
+            distance = result.distance_km
+            duration_min = round(result.duration_seconds / 60.0, 1)
+            base_cfg = {
+                "output_dir": "output", "include_track": True,
+                "apply_correction": False, "enable_pace_fluctuation": True,
+                "track_id": data.get("track_id") or "iceland_loop",
+                "device_preset": data.get("device_preset") or "android_redmi",
+                "city": data.get("city") or "冰岛",
+                "pace_profile": data.get("pace_profile") or "shape",
+                "anchor_lat": data.get("anchor_lat"),
+                "anchor_lng": data.get("anchor_lng"),
+                "altitude_min": data.get("altitude_min"),
+                "altitude_max": data.get("altitude_max"),
+                "duration_min": duration_min,
+                "start_time": data.get("start_time") or "07:00",
+            }
+            config = _parse_generate_request(base_cfg)
+            if duration_min > 0:
+                _pace = round(duration_min / distance, 2) if distance > 0 else 0
+                _spread = max(0.05, _pace * 0.035)
+                config.min_pace = round(_pace - _spread, 3)
+                config.max_pace = round(_pace + _spread, 3)
+                config.enable_pace_fluctuation = True
+            _merge_global_profile(base_cfg, config)
+
+            args = types.SimpleNamespace(
+                date=date_s, distance=distance,
+                track=data.get("track_id") or "iceland_loop",
+                pace=None,
+                duration_min=duration_min,
+                start_time=data.get("start_time") or "07:00",
+                template=data.get("template_id"),
+            )
+            date_obj = _dt.datetime.strptime(date_s, "%Y-%m-%d").date()
+            build = _build_track_for_check(args, engine, _template_manager, config,
+                                           date_obj, cadence_anchor_spm=anchor_spm)
+            if build is None:
+                items.append({"date": date_s, "ok": False, "message": "轨迹生成失败", "index": idx})
+                continue
+            points, total_dist, total_time, total_steps, start_ms, sb, tb, _tcx = build
+
+            flow = SubmitFlow(uid=uid or phone, allow_submit=confirm,
+                              preset=_spreset, custom=_sshell, weight=_w)
+            _dc2 = (data.get("device_custom") or "").strip()
+            if _dc2:
+                flow.device.device_id_override = _dc2
+            flow.client.with_credentials(uid=sess["uid"], token=sess["token"],
+                                         unid=sess.get("unid"))
+            res = flow.run(points, total_time, total_dist, total_steps,
+                           start_ms, start_ms + total_time * 1000,
+                           checkpoints=[], expected_interval_sec=5.0,
+                           pace_range=(4.0, 10.0), step_range=(60, 250),
+                           speed_buckets=sb, step_buckets=tb)
+            if res.ok:
+                ok_count += 1
+            done += 1
+            items.append({"date": date_s, "index": idx, "ok": res.ok,
+                          "dry_run": res.dry_run, "message": res.message,
+                          "blocked_reason": res.blocked_reason})
+            # fail-closed：某天被拦（数据不符/风控）→ 停止后续，避免连环异常提交
+            if (res.blocked_reason and not res.dry_run) or (not res.ok and not res.dry_run):
+                items[-1]["stopped"] = True
+                break
+
+        return jsonify({
+            "ok": ok_count == done and done > 0,
+            "total": total, "submitted": done, "ok_count": ok_count,
+            "dry_run": not confirm,
+            "items": items,
+            "message": "已提交 %d/%d 天（%s）" % (ok_count, total, "dry-run" if not confirm else "真提交"),
+        })
+    except Exception as e:  # noqa: BLE001
+        logger.error("submit_all 失败: %s", e, exc_info=True)
         return jsonify({"error": str(e)}), 500
 
 
